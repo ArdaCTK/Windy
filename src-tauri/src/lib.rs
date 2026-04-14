@@ -121,6 +121,7 @@ pub fn run() {
             commands::show_widget,
             commands::set_click_through,
             commands::install_widget_package,
+            commands::download_and_install_widget,
             commands::uninstall_widget,
             commands::get_widget_config,
             commands::open_widget_folder,

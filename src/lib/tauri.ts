@@ -96,6 +96,9 @@ export const showWidget = (instanceId: string) =>
 export const installWidgetPackage = (packagePath: string) =>
   invoke<string>('install_widget_package', { packagePath });
 
+export const downloadAndInstallWidget = (downloadUrl: string, widgetId: string) =>
+  invoke<string>('download_and_install_widget', { downloadUrl, widgetId });
+
 export const uninstallWidget = (widgetPath: string) =>
   invoke<void>('uninstall_widget', { widgetPath });
 

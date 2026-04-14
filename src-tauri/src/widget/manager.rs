@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tracing::{error, info, warn};
+use base64::Engine;
 
 /// Çalışan bir widget hakkında runtime bilgisi
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,7 +120,14 @@ impl WidgetManager {
                     let preview = if !config.widget.preview.is_empty() {
                         let p = path.join(&config.widget.preview);
                         if p.exists() {
-                            Some(format!("windy-file://{}", p.to_string_lossy()))
+                            match std::fs::read(&p) {
+                                Ok(bytes) => {
+                                    let mime = image_mime_type(&p);
+                                    let base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                                    Some(format!("data:{};base64,{}", mime, base64))
+                                }
+                                Err(_) => None
+                            }
                         } else {
                             None
                         }
@@ -248,5 +256,16 @@ impl WidgetManager {
                 error!("Failed to save widget state {}: {}", id, e);
             }
         }
+    }
+}
+
+fn image_mime_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        _ => "image/png",
     }
 }

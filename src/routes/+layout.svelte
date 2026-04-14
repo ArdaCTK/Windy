@@ -1,35 +1,53 @@
 <script lang="ts">
-  import '../app.css';
-  import TitleBar from '../components/TitleBar.svelte';
-  import { onMount } from 'svelte';
-  import { startDataStream } from '../stores/data';
-  import { loadSettings } from '../stores/settings';
-  import { refreshWidgets } from '../stores/widgets';
-  import { onRestoreWidget, launchWidget } from '../lib/tauri';
-  import { listen } from '@tauri-apps/api/event';
+  import "../app.css";
+  import TitleBar from "../components/TitleBar.svelte";
+  import { onMount } from "svelte";
+  import { startDataStream } from "../stores/data";
+  import { loadSettings } from "../stores/settings";
+  import { refreshWidgets } from "../stores/widgets";
+  import { onRestoreWidget, launchWidget } from "../lib/tauri";
+  import { listen } from "@tauri-apps/api/event";
 
   let { children } = $props();
 
-  onMount(async () => {
-    await Promise.all([loadSettings(), refreshWidgets()]);
-    await startDataStream();
+  onMount(() => {
+    let unRestore: (() => void) | null = null;
+    let unHotReload: (() => void) | null = null;
+    let unWidgetsUpdated: (() => void) | null = null;
 
-    // Önceki oturum widget restore
-    const unRestore = await onRestoreWidget(async ({ widget_path }) => {
-      try { await launchWidget(widget_path); } catch {}
-    });
+    (async () => {
+      await Promise.all([loadSettings(), refreshWidgets()]);
+      await startDataStream();
 
-    // Hot reload — widget dosyası değişince o widget'ı reload et
-    const unHotReload = await listen<{ widget_dir: string }>('windy://hot-reload', async (e) => {
-      await refreshWidgets();
-    });
+      // Önceki oturum widget restore - duplicate prevention
+      const launched = new Set<string>();
+      unRestore = await onRestoreWidget(async ({ widget_path }) => {
+        if (launched.has(widget_path)) return;
+        launched.add(widget_path);
+        try {
+          await launchWidget(widget_path);
+        } catch {}
+      });
 
-    // Event dinleyicisi: pozisyon vs. değiştiğinde güncel ayarları al
-    const unWidgetsUpdated = await listen('windy://widgets-updated', async () => {
-      await refreshWidgets();
-    });
+      // Hot reload — widget dosyası değişince o widget'ı reload et
+      unHotReload = await listen<{ widget_dir: string }>(
+        "windy://hot-reload",
+        async (e) => {
+          await refreshWidgets();
+        },
+      );
 
-    return () => { unRestore(); unHotReload(); unWidgetsUpdated(); };
+      // Event dinleyicisi: pozisyon vs. değiştiğinde güncel ayarları al
+      unWidgetsUpdated = await listen("windy://widgets-updated", async () => {
+        await refreshWidgets();
+      });
+    })();
+
+    return () => {
+      unRestore?.();
+      unHotReload?.();
+      unWidgetsUpdated?.();
+    };
   });
 </script>
 

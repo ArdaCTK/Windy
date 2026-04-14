@@ -198,6 +198,81 @@ pub async fn install_widget_package(
 }
 
 #[tauri::command]
+pub async fn download_and_install_widget(
+    download_url: String, widget_id: String, state: State<'_, AppState>,
+) -> Result<String, String> {
+    use std::io::Cursor;
+
+    // URL'den indir
+    let response = reqwest::get(&download_url)
+        .await
+        .map_err(|e| format!("İndirme başarısız: {}", e))?;
+
+    let bytes = response.bytes()
+        .await
+        .map_err(|e| format!("İndirme hatası: {}", e))?;
+
+    // Bytes'tan doğrudan zip oku
+    let cursor = Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| format!("Zip okuma hatası: {}", e))?;
+
+    // widget_id parametresini kullan (zip yapısına güvenme)
+    let widget_dir_name = widget_id.clone();
+
+    let widgets_dir = state.widget_manager.widgets_dir();
+    let dest = widgets_dir.join(&widget_dir_name);
+
+    // Eğer klasör zaten varsa sil (yeniden kurulum için)
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)
+            .map_err(|e| format!("Eski widget silme hatası: {}", e))?;
+    }
+
+    std::fs::create_dir_all(&dest)
+        .map_err(|e| format!("Dizin oluşturma hatası: {}", e))?;
+
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)
+            .map_err(|e| format!("Zip okuma hatası: {}", e))?;
+        let out_path = match file.enclosed_name() {
+            Some(p) => {
+                // Zip içindeki path'ten ilk klasör adını kaldır
+                let path_str = p.to_string_lossy();
+                let parts: Vec<&str> = path_str.split('/').collect();
+                if parts.len() > 1 {
+                    dest.join(parts[1..].join("/"))
+                } else {
+                    dest.join(p)
+                }
+            },
+            None => continue,
+        };
+        if file.is_dir() {
+            std::fs::create_dir_all(&out_path)
+                .map_err(|e| format!("Dizin oluşturma hatası: {}", e))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Dizin oluşturma hatası: {}", e))?;
+            }
+            let mut out = std::fs::File::create(&out_path)
+                .map_err(|e| format!("Dosya oluşturma hatası: {}", e))?;
+            std::io::copy(&mut file, &mut out)
+                .map_err(|e| format!("Dosya yazma hatası: {}", e))?;
+        }
+    }
+
+    // Temp dosyasını temizle
+    let temp_path = widgets_dir.join(format!("temp_{}.windy", widget_id));
+    if temp_path.exists() {
+        let _ = std::fs::remove_file(&temp_path);
+    }
+
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub async fn uninstall_widget(
     widget_path: String, state: State<'_, AppState>,
 ) -> Result<(), String> {

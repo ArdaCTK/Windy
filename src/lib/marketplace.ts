@@ -139,32 +139,9 @@ export async function downloadAndInstall(
     return;
   }
 
-  onProgress?.(5);
-  const res = await fetch(widget.download_url);
-  if (!res.ok) throw new Error(`İndirme başarısız: ${res.status}`);
-
-  const total = Number(res.headers.get('content-length') || 0);
-  const reader = res.body!.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    if (total > 0) onProgress?.(5 + Math.round(received / total * 85));
-  }
-
-  onProgress?.(90);
-  const blob = new Blob(chunks);
-  const arrBuf = await blob.arrayBuffer();
-  const { tempDir } = await import('@tauri-apps/api/path');
-  const { writeFile } = await import('@tauri-apps/plugin-fs');
-  const tmpPath = (await tempDir()) + `windy_${widget.id}.windy`;
-  await writeFile(tmpPath, new Uint8Array(arrBuf));
-  onProgress?.(95);
-  await installWidgetPackage(tmpPath);
+  onProgress?.(10);
+  const { downloadAndInstallWidget } = await import('./tauri');
+  await downloadAndInstallWidget(widget.download_url, widget.id);
   onProgress?.(100);
   await refreshWidgets();
 }

@@ -149,7 +149,7 @@
       });
       installed = new Set([...installed, w.id]);
     } catch (e: any) {
-      error = `${w.name}: ${e.message}`;
+      error = `${w.name}: ${e.message || String(e)}`;
     } finally {
       const { [w.id]: _, ...rest } = progress;
       progress = rest;
