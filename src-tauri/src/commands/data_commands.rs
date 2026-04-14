@@ -1,0 +1,311 @@
+use crate::AppState;
+use tauri::{Manager, State};
+
+/// Anlık sistem snapshot'ı döner (widget JS API için)
+#[tauri::command]
+pub async fn get_system_snapshot(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let snap = state.data_engine.get_snapshot();
+    serde_json::to_value(&snap).map_err(|e| e.to_string())
+}
+
+/// Sistem temasını döner
+#[tauri::command]
+pub async fn get_system_theme() -> Result<String, String> {
+    // Windows registry'den dark/light mode oku
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        let output = Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "/v",
+                "AppsUseLightTheme",
+            ])
+            .output()
+            .map_err(|e| e.to_string())?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stdout.contains("0x0") {
+            return Ok("dark".to_string());
+        }
+        return Ok("light".to_string());
+    }
+    #[cfg(not(target_os = "windows"))]
+    Ok("dark".to_string())
+}
+
+/// Basit sistem bilgisi döner
+#[tauri::command]
+pub async fn get_system_info(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let snap = state.data_engine.get_snapshot();
+    serde_json::to_value(&snap.sysinfo).map_err(|e| e.to_string())
+}
+
+/// URL'yi varsayılan tarayıcıda aç
+#[tauri::command]
+pub async fn open_url(url: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/c", "start", "", &url])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Dosya/klasörü Explorer'da aç
+#[tauri::command]
+pub async fn open_path(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Komut çalıştır (allow_exec=true gerektiren widgetlar için)
+#[tauri::command]
+pub async fn exec_command(
+    command: String,
+    args: Vec<String>,
+) -> Result<String, String> {
+    let output = std::process::Command::new(&command)
+        .args(&args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// Windows toast bildirimi göster
+#[tauri::command]
+pub async fn show_notification(_title: String, _body: String) -> Result<(), String> {
+    // tauri-plugin-notification Faz 2'de entegre edilecek
+    Ok(())
+}
+
+// ─── Widget Storage Commands ─────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn widget_storage_get(
+    widget_id: String,
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<Option<serde_json::Value>, String> {
+    match state.db.widget_storage_get(&widget_id, &key) {
+        Ok(Some(v)) => {
+            let parsed = serde_json::from_str(&v).unwrap_or(serde_json::Value::String(v));
+            Ok(Some(parsed))
+        }
+        Ok(None) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn widget_storage_set(
+    widget_id: String,
+    key: String,
+    value: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .widget_storage_set(&widget_id, &key, &value)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn widget_storage_delete(
+    widget_id: String,
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .widget_storage_delete(&widget_id, &key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn widget_storage_keys(
+    widget_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    state
+        .db
+        .widget_storage_keys(&widget_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn widget_storage_clear(
+    widget_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .widget_storage_clear(&widget_id)
+        .map_err(|e| e.to_string())
+}
+
+// ─── IPC Commands ────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn ipc_emit(
+    event: String,
+    data: String,
+    from: String,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    let payload = serde_json::json!({
+        "event": event,
+        "data": serde_json::from_str::<serde_json::Value>(&data).unwrap_or(serde_json::Value::String(data)),
+        "from": from,
+    });
+    app.emit("windy://ipc", payload).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ipc_send(
+    to: String,
+    event: String,
+    data: String,
+    from: String,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    // Hedef widget'ın pencere label'ını bul
+    let window_label = format!("widget_{}", &to.replace('-', "")[..12]);
+    let payload = serde_json::json!({
+        "event": event,
+        "data": serde_json::from_str::<serde_json::Value>(&data).unwrap_or(serde_json::Value::String(data)),
+        "from": from,
+    });
+    app.emit_to(
+        tauri::EventTarget::WebviewWindow { label: window_label },
+        "windy://ipc",
+        payload,
+    )
+    .map_err(|e| e.to_string())
+}
+
+// ─── Media Commands ──────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn media_play() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+        if let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .and_then(|a| a.get()) {
+            if let Ok(session) = mgr.GetCurrentSession() {
+                let _ = session.TryPlayAsync().and_then(|a| a.get());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn media_pause() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+        if let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .and_then(|a| a.get()) {
+            if let Ok(session) = mgr.GetCurrentSession() {
+                let _ = session.TryPauseAsync().and_then(|a| a.get());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn media_next() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+        if let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .and_then(|a| a.get()) {
+            if let Ok(session) = mgr.GetCurrentSession() {
+                let _ = session.TrySkipNextAsync().and_then(|a| a.get());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn media_previous() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+        if let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .and_then(|a| a.get()) {
+            if let Ok(session) = mgr.GetCurrentSession() {
+                let _ = session.TrySkipPreviousAsync().and_then(|a| a.get());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn media_set_volume(_level: f32) -> Result<(), String> { Ok(()) }
+
+/// Tüm monitörlerin gerçek fiziksel boyutlarını döner (DPI-aware)
+#[tauri::command]
+pub async fn get_monitors(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let monitors: Vec<_> = app.available_monitors()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|m| {
+            let pos  = m.position();
+            let size = m.size();
+            let sf   = m.scale_factor();
+            serde_json::json!({
+                "x":            pos.x,
+                "y":            pos.y,
+                "width":        size.width,
+                "height":       size.height,
+                "scale_factor": sf,
+                // Logical (CSS) boyutlar — JS tarafında kullanılacak
+                "logical_width":  (size.width  as f64 / sf).round() as i32,
+                "logical_height": (size.height as f64 / sf).round() as i32,
+                "name": m.name().map(|s| s.to_string()).unwrap_or_default(),
+                "is_primary": true, // Tauri primary info
+            })
+        })
+        .collect();
+    Ok(serde_json::json!(monitors))
+}
+
+/// Widget penceresinin güncel fiziksel konumunu döner
+#[tauri::command]
+pub async fn get_widget_position(
+    instance_id: String,
+    app: tauri::AppHandle,
+) -> Result<serde_json::Value, String> {
+    let label = format!("widget_{}", &instance_id.replace('-', "")[..12]);
+    if let Some(w) = app.get_webview_window(&label) {
+        let pos  = w.outer_position().map_err(|e: tauri::Error| e.to_string())?;
+        let size = w.outer_size().map_err(|e: tauri::Error| e.to_string())?;
+        let sf   = w.scale_factor().map_err(|e: tauri::Error| e.to_string())?;
+        return Ok(serde_json::json!({
+            "x": pos.x, "y": pos.y,
+            "width": size.width, "height": size.height,
+            "scale_factor": sf,
+        }));
+    }
+    Err("Widget not found".into())
+}

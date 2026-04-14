@@ -1,0 +1,17 @@
+[widget]
+name        = "Visualizer"
+version     = "1.0.0"
+author      = "windy"
+description = "CPU verisiyle çalışan ses görselleştirici (mikrofon gerekmez)"
+tags        = ["visualizer", "audio", "cpu", "animated"]
+
+[window]
+width              = 220
+height             = 80
+x                  = 40
+y                  = 900
+transparency       = true
+hide_on_fullscreen = true
+
+[data]
+sources = ["cpu", "media"]

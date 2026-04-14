@@ -1,0 +1,613 @@
+use crate::widget::{InstalledWidget, RunningWidget, WidgetConfig, WidgetManager};
+use crate::system::apply_desktop_style;
+use crate::AppState;
+use once_cell::sync::Lazy;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tracing::info;
+use uuid::Uuid;
+
+// Global HTML store — custom protocol handler bu map'ten HTML okur
+pub static WIDGET_HTML_STORE: Lazy<Mutex<HashMap<String, Vec<u8>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+// ─── Liste komutları ──────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_installed_widgets(
+    state: State<'_, AppState>,
+) -> Result<Vec<InstalledWidget>, String> {
+    state.widget_manager.list_installed().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_running_widgets(
+    state: State<'_, AppState>,
+) -> Result<Vec<RunningWidget>, String> {
+    Ok(state.widget_manager.list_running())
+}
+
+// ─── Widget başlat ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn launch_widget(
+    widget_path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    // Check if widget is already running
+    let running = state.widget_manager.list_running();
+    if let Some(existing) = running.iter().find(|w| w.path == widget_path) {
+        return Ok(existing.id.clone());
+    }
+
+    let path    = PathBuf::from(&widget_path);
+    let config  = WidgetManager::load_config(&path).map_err(|e| e.to_string())?;
+    let html    = WidgetManager::build_html(&path, &config).map_err(|e| e.to_string())?;
+    let is_pro  = WidgetManager::is_pro_mode(&path);
+
+    let instance_id  = Uuid::new_v4().to_string();
+    let window_label = format!("widget_{}", &instance_id.replace('-', "")[..12]);
+    let win_cfg      = &config.window;
+
+    // HTML'i global store'a kaydet — custom protocol buradan okuyacak
+    WIDGET_HTML_STORE.lock().unwrap()
+        .insert(window_label.clone(), html.into_bytes());
+
+    // windy-widget://localhost/{label} URL'si ile aç
+    let url_str = format!("windy-widget://localhost/{}", window_label);
+    let url: url::Url = url_str.parse().map_err(|e: url::ParseError| e.to_string())?;
+
+    let api_js  = build_windy_api_js(&instance_id, win_cfg.hide_on_fullscreen, &config.widget.name);
+    let drag_js = build_drag_js(&instance_id, &widget_path);
+
+    let window = WebviewWindowBuilder::new(
+        &app,
+        &window_label,
+        WebviewUrl::CustomProtocol(url),
+    )
+    .title(format!("Windy: {}", config.widget.name))
+    .inner_size(win_cfg.width as f64, win_cfg.height as f64)
+    .position(win_cfg.x as f64, win_cfg.y as f64)
+    .transparent(win_cfg.transparency)
+    .decorations(false)
+    .skip_taskbar(true)     // Görev çubuğundan gizle
+    .always_on_top(win_cfg.always_on_top)
+    .resizable(false)
+    .shadow(false)
+    .initialization_script(&api_js)
+    .initialization_script(&drag_js)
+    .build()
+    .map_err(|e| e.to_string())?;
+
+    // Windows: WS_EX_TOOLWINDOW → Alt+Tab + taskbar'dan gizle
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            apply_desktop_style(hwnd.0 as isize);
+        }
+    }
+
+    let running = RunningWidget {
+        id:          instance_id.clone(),
+        name:        config.widget.name.clone(),
+        path:        widget_path,
+        version:     config.widget.version,
+        author:      config.widget.author,
+        enabled:     true,
+        x:           win_cfg.x,
+        y:           win_cfg.y,
+        width:       win_cfg.width,
+        height:      win_cfg.height,
+        is_pro_mode: is_pro,
+    };
+
+    state.widget_manager.register_running(running);
+    info!("Launched widget: {} ({})", config.widget.name, instance_id);
+    Ok(instance_id)
+}
+
+// ─── Diğer widget komutları ───────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn close_widget(
+    instance_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let label = wlabel(&instance_id);
+    if let Some(w) = app.get_webview_window(&label) {
+        w.close().map_err(|e| e.to_string())?;
+    }
+    WIDGET_HTML_STORE.lock().unwrap().remove(&label);
+    state.widget_manager.unregister_running(&instance_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_widget_position(
+    instance_id: String,
+    x: i32,
+    y: i32,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let label = wlabel(&instance_id);
+    if let Some(w) = app.get_webview_window(&label) {
+        w.set_position(tauri::PhysicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+    }
+    state.widget_manager.update_running_position(&instance_id, x, y);
+    if let Some(run) = state.widget_manager.get_running(&instance_id) {
+        let _ = state.db.save_widget_state(&crate::core::WidgetState {
+            id: instance_id, widget_path: run.path,
+            enabled: true, x, y, width: run.width, height: run.height,
+        });
+        use tauri::Emitter;
+        let _ = app.emit("windy://widgets-updated", ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_widget_size(
+    instance_id: String, width: u32, height: u32, app: AppHandle,
+) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
+        w.set_size(tauri::PhysicalSize::new(width, height))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn hide_widget(instance_id: String, app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
+        w.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn show_widget(instance_id: String, app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
+        w.show().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_click_through(
+    instance_id: String, enabled: bool, app: AppHandle,
+) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
+        w.set_ignore_cursor_events(enabled).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn install_widget_package(
+    package_path: String, state: State<'_, AppState>,
+) -> Result<String, String> {
+    state.widget_manager
+        .install_package(&PathBuf::from(package_path))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn uninstall_widget(
+    widget_path: String, state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.widget_manager.uninstall(&widget_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_widget_config(widget_path: String) -> Result<WidgetConfig, String> {
+    WidgetManager::load_config(&PathBuf::from(widget_path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn open_widget_folder(widget_path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    std::process::Command::new("explorer").arg(&widget_path).spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn widget_log(
+    level: String, widget: String, instance_id: String, message: String, app: AppHandle,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    let _ = app.emit("windy://widget-log", serde_json::json!({
+        "level": level, "widget": widget, "instance_id": instance_id, "message": message
+    }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn show_context_menu(
+    instance_id: String, locked: bool, app: AppHandle,
+) -> Result<(), String> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let wlabel = wlabel(&instance_id);
+    let window = app.get_webview_window(&wlabel).ok_or("No window")?;
+    
+    let lock_text = if locked { "🔓 Unlock" } else { "🔒 Lock Position" };
+    let id_lock   = format!("wmenu_{}_lock", instance_id);
+    let id_reload = format!("wmenu_{}_reload", instance_id);
+    let id_folder = format!("wmenu_{}_folder", instance_id);
+    let id_close  = format!("wmenu_{}_close", instance_id);
+
+    let item_lock   = MenuItem::with_id(&app, id_lock,   lock_text,       true, None::<&str>).unwrap();
+    let item_reload = MenuItem::with_id(&app, id_reload, "↺  Reload",     true, None::<&str>).unwrap();
+    let item_folder = MenuItem::with_id(&app, id_folder, "⊡  Open Folder", true, None::<&str>).unwrap();
+    let item_close  = MenuItem::with_id(&app, id_close,  "✕  Close Widget", true, None::<&str>).unwrap();
+    let sep1        = PredefinedMenuItem::separator(&app).unwrap();
+    let sep2        = PredefinedMenuItem::separator(&app).unwrap();
+    
+    let menu = Menu::with_items(&app, &[
+        &item_lock, &sep1, &item_reload, &item_folder, &sep2, &item_close
+    ]).unwrap();
+
+    // Popup blocking
+    window.popup_menu(&menu).unwrap_or(());
+    Ok(())
+}
+
+// ─── Yardımcılar ──────────────────────────────────────────────────────────
+
+fn wlabel(id: &str) -> String {
+    format!("widget_{}", &id.replace('-', "")[..12])
+}
+
+// ─── Windy JS API Injection ───────────────────────────────────────────────
+// window.__TAURI_INTERNALS__ her Tauri webview'de mevcuttur.
+// window.__TAURI__ SADECE @tauri-apps/api yüklendiğinde vardır.
+// Widget HTML'leri @tauri-apps/api içermez, bu yüzden __TAURI_INTERNALS__ kullanıyoruz.
+
+fn build_windy_api_js(instance_id: &str, hide_on_fullscreen: bool, widget_name: &str) -> String {
+    let id  = instance_id;
+    let mut s = String::new();
+
+    s.push_str("(function() {\n");
+    s.push_str("  // Tauri internals hazır olana kadar bekle\n");
+    s.push_str("  var _retries = 0;\n");
+    s.push_str("  function _init() {\n");
+    s.push_str("    var _t = window.__TAURI_INTERNALS__;\n");
+    s.push_str("    if (!_t) { if (_retries++ < 100) { setTimeout(_init, 20); } return; }\n");
+    s.push_str("\n");
+    s.push_str("    var _invoke = function(cmd, args) { return _t.invoke(cmd, args || {}); };\n");
+    s.push_str("    var _cb     = function(fn) { return _t.transformCallback(fn); };\n");
+    s.push_str("\n");
+    // Tauri event listener — plugin:event|listen kullan
+    s.push_str("    function _listen(event, handler) {\n");
+    s.push_str("      var hid = _cb(handler);\n");
+    s.push_str("      return _invoke('plugin:event|listen', { event: event, target: { kind: 'Any' }, handler: hid })\n");
+    s.push_str("        .then(function(eid) {\n");
+    s.push_str("          return function() { _invoke('plugin:event|unlisten', { event: event, eventId: eid }); };\n");
+    s.push_str("        });\n");
+    s.push_str("    }\n");
+    s.push_str("\n");
+    s.push_str("    var subs = {};\n");
+    s.push_str("    function addSub(key, cb) {\n");
+    s.push_str("      if (!subs[key]) subs[key] = [];\n");
+    s.push_str("      subs[key].push(cb);\n");
+    s.push_str("      return function() { subs[key] = subs[key].filter(function(x){ return x !== cb; }); };\n");
+    s.push_str("    }\n");
+    s.push_str("    function fire(key, data) {\n");
+    s.push_str("      (subs[key] || []).forEach(function(cb) { try { cb(data); } catch(e) {} });\n");
+    s.push_str("    }\n");
+    s.push_str("\n");
+    // Canlı veri dinleyicisi
+    s.push_str("    _listen('windy://data-update', function(e) {\n");
+    s.push_str("      var data = e.payload;\n");
+    s.push_str("      if (!data) return;\n");
+    s.push_str("      fire('all', data);\n");
+    s.push_str("      Object.keys(data).forEach(function(src) { fire(src, data[src]); });\n");
+    s.push_str("      fire('__event_update', data);\n");
+    s.push_str("    });\n");
+    s.push_str("\n");
+    // Fullscreen dinleyicisi
+    s.push_str("    _listen('windy://fullscreen', function(e) {\n");
+    s.push_str("      var ev = e.payload ? 'fullscreen-enter' : 'fullscreen-leave';\n");
+    s.push_str("      fire('__event_' + ev);\n");
+    if hide_on_fullscreen {
+        // Otomatik gizle/göster
+        s.push_str("      if (e.payload) { document.body.style.display='none'; }\n");
+        s.push_str("      else { document.body.style.display=''; }\n");
+    }
+    s.push_str("    });\n");
+    s.push_str("\n");
+    // IPC dinleyicisi
+    s.push_str("    _listen('windy://ipc', function(e) {\n");
+    s.push_str("      var p = e.payload || {};\n");
+    s.push_str("      fire('__ipc_' + (p.event || ''), p.data);\n");
+    s.push_str("    });\n");
+    s.push_str("\n");
+    s.push_str(&format!("    var INSTANCE_ID = '{}';\n", id));
+    s.push_str("\n");
+    // Windy API objesi
+    s.push_str("    window.__windy__ = {\n");
+    s.push_str("      data: {\n");
+    s.push_str("        get: function(src) {\n");
+    s.push_str("          return _invoke('get_system_snapshot').then(function(s) { return src==='all' ? s : (s[src] || s); });\n");
+    s.push_str("        },\n");
+    s.push_str("        subscribe: function(src, cb) { return addSub(src, cb); },\n");
+    s.push_str("      },\n");
+    s.push_str("      http: {\n");
+    s.push_str("        get: function(url, opts) {\n");
+    s.push_str("          opts = opts || {};\n");
+    s.push_str("          var q = opts.params ? '?' + new URLSearchParams(opts.params) : '';\n");
+    s.push_str("          return fetch(url + q, { headers: opts.headers || {} }).then(function(r) {\n");
+    s.push_str("            return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();\n");
+    s.push_str("          });\n");
+    s.push_str("        },\n");
+    s.push_str("        post: function(url, body, opts) {\n");
+    s.push_str("          opts = opts || {};\n");
+    s.push_str("          var h = Object.assign({'Content-Type':'application/json'}, opts.headers || {});\n");
+    s.push_str("          return fetch(url, { method:'POST', headers:h, body:JSON.stringify(body) }).then(function(r) {\n");
+    s.push_str("            return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();\n");
+    s.push_str("          });\n");
+    s.push_str("        },\n");
+    s.push_str("        fetch: function(u, i) { return fetch(u, i); },\n");
+    s.push_str("      },\n");
+    s.push_str("      widget: {\n");
+    s.push_str("        setSize:        function(w,h) { return _invoke('update_widget_size',     { instanceId:INSTANCE_ID, width:w, height:h }); },\n");
+    s.push_str("        setPosition:    function(x,y) { return _invoke('update_widget_position', { instanceId:INSTANCE_ID, x:x, y:y }); },\n");
+    s.push_str("        setOpacity:     function(o)   { document.documentElement.style.opacity = o; },\n");
+    s.push_str("        setClickThrough:function(v)   { return _invoke('set_click_through', { instanceId:INSTANCE_ID, enabled:v }); },\n");
+    s.push_str("        reload:         function()    { location.reload(); },\n");
+    s.push_str("        close:          function()    { return _invoke('close_widget', { instanceId:INSTANCE_ID }); },\n");
+    s.push_str("      },\n");
+    s.push_str("      system: {\n");
+    s.push_str("        openUrl:  function(u) { return _invoke('open_url',          { url:u }); },\n");
+    s.push_str("        openPath: function(p) { return _invoke('open_path',         { path:p }); },\n");
+    s.push_str("        notify:   function(t,b) { return _invoke('show_notification', { title:t, body:b }); },\n");
+    s.push_str("        getTheme: function() { return _invoke('get_system_theme'); },\n");
+    s.push_str("        getInfo:  function() { return _invoke('get_system_info'); },\n");
+    s.push_str("        exec:     function(cmd, args) { return _invoke('exec_command', { command:cmd, args:args||[] }); },\n");
+    s.push_str("      },\n");
+    s.push_str("      storage: {\n");
+    s.push_str("        get:    function(k)   { return _invoke('widget_storage_get',    { widgetId:INSTANCE_ID, key:k }); },\n");
+    s.push_str("        set:    function(k,v) { return _invoke('widget_storage_set',    { widgetId:INSTANCE_ID, key:k, value:JSON.stringify(v) }); },\n");
+    s.push_str("        delete: function(k)   { return _invoke('widget_storage_delete', { widgetId:INSTANCE_ID, key:k }); },\n");
+    s.push_str("        clear:  function()    { return _invoke('widget_storage_clear',  { widgetId:INSTANCE_ID }); },\n");
+    s.push_str("        keys:   function()    { return _invoke('widget_storage_keys',   { widgetId:INSTANCE_ID }); },\n");
+    s.push_str("      },\n");
+    s.push_str("      on:   function(ev, cb) { return addSub('__event_' + ev, cb); },\n");
+    s.push_str("      emit: function(ev, d)  { return _invoke('ipc_emit', { event:ev, data:JSON.stringify(d), from:INSTANCE_ID }); },\n");
+    s.push_str("      ipc: {\n");
+    s.push_str("        on:   function(ev, cb)    { return addSub('__ipc_' + ev, cb); },\n");
+    s.push_str("        emit: function(ev, d)     { return _invoke('ipc_emit', { event:ev, data:JSON.stringify(d), from:INSTANCE_ID }); },\n");
+    s.push_str("        send: function(to, ev, d) { return _invoke('ipc_send', { to:to, event:ev, data:JSON.stringify(d), from:INSTANCE_ID }); },\n");
+    s.push_str("      },\n");
+    s.push_str("      media: {\n");
+    s.push_str("        play:      function() { return _invoke('media_play'); },\n");
+    s.push_str("        pause:     function() { return _invoke('media_pause'); },\n");
+    s.push_str("        next:      function() { return _invoke('media_next'); },\n");
+    s.push_str("        previous:  function() { return _invoke('media_previous'); },\n");
+    s.push_str("        setVolume: function(l){ return _invoke('media_set_volume', { level:l }); },\n");
+    s.push_str("      },\n");
+    s.push_str("    };\n");
+    s.push_str("\n");
+    // Widget settings namespace — konum + özel ayarlar için
+    s.push_str("    // ─── Widget Settings (konum + özel ayarlar) ─────────────────────────\n");
+    s.push_str("    window.__windy__.settings = {\n");
+    s.push_str("      // Widget'a özgü bir ayarı kaydet\n");
+    s.push_str("      save: function(key, value) {\n");
+    s.push_str("        return _invoke('widget_storage_set', {\n");
+    s.push_str("          widgetId: INSTANCE_ID,\n");
+    s.push_str("          key: '__setting_' + key,\n");
+    s.push_str("          value: JSON.stringify(value)\n");
+    s.push_str("        });\n");
+    s.push_str("      },\n");
+    s.push_str("      // Kaydedilmiş ayarı oku\n");
+    s.push_str("      load: function(key, defaultVal) {\n");
+    s.push_str("        return _invoke('widget_storage_get', {\n");
+    s.push_str("          widgetId: INSTANCE_ID,\n");
+    s.push_str("          key: '__setting_' + key\n");
+    s.push_str("        }).then(function(v) { return v !== null && v !== undefined ? v : defaultVal; });\n");
+    s.push_str("      },\n");
+    s.push_str("      // Tüm kayıtlı ayarları sil\n");
+    s.push_str("      reset: function() {\n");
+    s.push_str("        return _invoke('widget_storage_clear', { widgetId: INSTANCE_ID });\n");
+    s.push_str("      },\n");
+    s.push_str("    };\n");
+    s.push_str("\n");
+    // İlk veri yüklemesi — template'ler boş görünmesin
+    s.push_str("    _invoke('get_system_snapshot').then(function(data) {\n");
+    s.push_str("      if (!data) return;\n");
+    s.push_str("      fire('all', data);\n");
+    s.push_str("      Object.keys(data).forEach(function(src) { fire(src, data[src]); });\n");
+    s.push_str("    }).catch(function(){});\n");
+    // Console interceptors for log viewer
+    s.push_str("    var _ogLog = console.log; var _ogWarn = console.warn; var _ogErr = console.error; var _ogDbg = console.debug;\n");
+    s.push_str("    function _logToApp(lvl, args) {\n");
+    s.push_str("      var msg = Array.from(args).map(function(a) { return typeof a==='object' ? JSON.stringify(a) : String(a); }).join(' ');\n");
+    s.push_str(&format!("      _invoke('widget_log', {{ level: lvl, widget: '{}', instanceId: INSTANCE_ID, message: msg }}).catch(function(){{}});\n", widget_name.replace('\'', "\\'")));
+    s.push_str("    }\n");
+    s.push_str("    console.log = function()   { _ogLog.apply(console, arguments); _logToApp('info', arguments);  };\n");
+    s.push_str("    console.warn = function()  { _ogWarn.apply(console, arguments); _logToApp('warn', arguments); };\n");
+    s.push_str("    console.error = function() { _ogErr.apply(console, arguments); _logToApp('error', arguments); };\n");
+    s.push_str("    console.debug = function() { _ogDbg.apply(console, arguments); _logToApp('debug', arguments); };\n");
+    s.push_str("\n");
+    s.push_str("    console.log('[Windy] API ready', INSTANCE_ID);\n");
+    s.push_str("  } // end _init\n");
+    s.push_str("\n");
+    s.push_str("  _init();\n");
+    s.push_str("})();\n");
+    s
+}
+
+// ─── Drag + Context Menu ──────────────────────────────────────────────────
+
+fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
+    // Drag çözümü: Tauri native startDragging() kullan (DPI sorunsuz, lag yok)
+    // mousedown → startDragging (native OS drag)
+    // mouseup → pozisyonu oku, snap uygula, kaydet
+    let id = instance_id;
+    let mut s = String::new();
+    s.push_str("(function() {\n");
+    s.push_str(&format!("  var IID = '{}';\n", id));
+    s.push_str(&format!("  window.__WIDGET_PATH__ = '{}';\n", widget_path.replace('\\', "\\\\").replace('\'', "\\'")));
+    s.push_str(r#"
+  var locked  = false;
+  var SNAP    = 18;
+  var SKIP    = ['BUTTON','A','INPUT','SELECT','TEXTAREA','LABEL'];
+
+  setTimeout(function() {
+    if (window.__windy__ && window.__windy__.settings) {
+      window.__windy__.settings.load('__drag_lock', false).then(function(v) {
+        locked = (v === true || v === 'true');
+      });
+    }
+  }, 500);
+
+  function _inv(cmd, args) {
+    var t = window.__TAURI_INTERNALS__;
+    return t ? t.invoke(cmd, args || {}) : Promise.resolve(null);
+  }
+
+  // ─── Native Drag ─────────────────────────────────────────────────────────
+  // Tauri'nin startDragging() OS'a bırakır — DPI scaling, lag, glitch YOK.
+  // Bırakınca konumu okuyup snap uyguluyoruz.
+
+  document.addEventListener('mousedown', function(e) {
+    if (locked || e.button !== 0) return;
+    if (SKIP.indexOf(e.target.tagName) !== -1) return;
+    if (e.target.closest('[data-no-drag]')) return;
+
+    // Scroll yapılabilir alan içinde değilsek drag başlat
+    var el = e.target;
+    while (el && el !== document.body) {
+      var s2 = window.getComputedStyle(el);
+      if (el.scrollHeight > el.clientHeight + 4 &&
+          s2.overflowY !== 'hidden' && s2.overflowY !== 'visible') return;
+      el = el.parentElement;
+    }
+
+    // Tauri native drag — tek invoke, OS halleder
+    _inv('plugin:window|start_dragging');
+    document.body.style.cursor = 'grabbing';
+    e.preventDefault();
+  }, { capture: true });
+
+  // Mouse bırakıldığında snap uygula + kaydet
+  document.addEventListener('mouseup', function() {
+    document.body.style.cursor = '';
+    // Kısa gecikme — OS drag bitsin, pencere yeni pozisyonuna oturmuş olsun
+    setTimeout(function() {
+      _inv('get_widget_position', { instanceId: IID }).then(function(pos) {
+        if (!pos) return;
+        _inv('get_monitors').then(function(mons) {
+          _inv('list_running_widgets').then(function(widgets) {
+            var promises = (widgets || []).map(function(w) {
+              if (w.id === IID) return Promise.resolve(null);
+              return _inv('get_widget_position', { instanceId: w.id }).catch(function() { return null; });
+            });
+            Promise.all(promises).then(function(rects) {
+              var validWidgets = rects.filter(function(r) { return r; });
+              applySnap(pos.x, pos.y, mons || [], validWidgets);
+            });
+          });
+        });
+      });
+    }, 80);
+  });
+
+  function applySnap(cx, cy, mons, widgets) {
+    var mon = null;
+    for (var i = 0; i < mons.length; i++) {
+      var m = mons[i];
+      if (cx >= m.x && cx < m.x + m.width &&
+          cy >= m.y && cy < m.y + m.height) { mon = m; break; }
+    }
+    if (!mon && mons.length > 0) mon = mons[0];
+    if (!mon) {
+      // Fallback: mevcut konumu kaydet
+      _inv('update_widget_position', { instanceId: IID, x: Math.round(cx), y: Math.round(cy) });
+      return;
+    }
+
+    var ww = window.outerWidth  * (window.devicePixelRatio || 1);
+    var wh = window.outerHeight * (window.devicePixelRatio || 1);
+    var nx = cx, ny = cy;
+    var M  = SNAP;
+
+    // Monitor edges snap (fiziksel piksel)
+    if (Math.abs(nx - mon.x)                    < M) nx = mon.x;
+    if (Math.abs(ny - mon.y)                    < M) ny = mon.y;
+    if (Math.abs(nx + ww - (mon.x + mon.width)) < M) nx = mon.x + mon.width  - ww;
+    if (Math.abs(ny + wh - (mon.y + mon.height))< M) ny = mon.y + mon.height - wh;
+    
+    // Monitor center snap
+    var mcx = mon.x + Math.round((mon.width  - ww) / 2);
+    var mcy = mon.y + Math.round((mon.height - wh) / 2);
+    if (Math.abs(nx - mcx) < M) nx = mcx;
+    if (Math.abs(ny - mcy) < M) ny = mcy;
+
+    // Widget-to-widget snap
+    for (var i = 0; i < widgets.length; i++) {
+      var w = widgets[i];
+      
+      // Horizontal snap 
+      if (Math.abs(nx + ww - w.x) < M) nx = w.x - ww;         // Right to Left
+      if (Math.abs(nx - (w.x + w.width)) < M) nx = w.x + w.width; // Left to Right
+      if (Math.abs(nx - w.x) < M) nx = w.x;                       // Left to Left
+      if (Math.abs(nx + ww - (w.x + w.width)) < M) nx = w.x + w.width - ww; // Right to Right
+
+      // Vertical snap
+      if (Math.abs(ny + wh - w.y) < M) ny = w.y - wh;         // Bottom to Top
+      if (Math.abs(ny - (w.y + w.height)) < M) ny = w.y + w.height; // Top to Bottom
+      if (Math.abs(ny - w.y) < M) ny = w.y;                     // Top to Top
+      if (Math.abs(ny + wh - (w.y + w.height)) < M) ny = w.y + w.height - wh; // Bottom to Bottom
+    }
+
+    nx = Math.round(nx); ny = Math.round(ny);
+
+    // Eğer snap uygulandıysa pencereyi taşı, her durumda kaydet
+    _inv('update_widget_position', { instanceId: IID, x: nx, y: ny });
+  }
+
+  // ─── Native Context Menu logic ──────────────────────────────────────────
+  document.addEventListener('contextmenu', function(e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    
+    // Create an invisible overlay to capture the menu response via event listener
+    // Actually, handling the menu actions needs an event listener on the rust side.
+    // Let's just invoke the native menu and let the Rust side emit back the selection
+    _inv('show_context_menu', { instanceId: IID, locked: locked });
+    
+    return false;
+  }, true);
+
+  // Dinle
+  window.__windy_menu_sub = _inv('plugin:event|listen', { event: 'windy://menu-action', target: { kind: 'Any' }, handler: window.__TAURI_INTERNALS__.transformCallback(function(e) {
+    if (e.payload && e.payload.instance_id === IID) {
+      var act = e.payload.action;
+      if (act === 'lock') {
+        locked = !locked;
+        document.body.style.cursor = locked ? 'default' : '';
+        if (window.__windy__ && window.__windy__.settings) {
+          window.__windy__.settings.save('__drag_lock', locked);
+        }
+      } else if (act === 'reload') {
+        location.reload();
+      } else if (act === 'close') {
+        _inv('close_widget', { instanceId: IID });
+      } else if (act === 'folder') {
+        var wp = window.__WIDGET_PATH__ || '';
+        if (wp) _inv('open_path', { path: wp });
+      }
+    }
+  })});
+
+})();
+"#);
+    s
+}

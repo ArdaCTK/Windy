@@ -1,0 +1,57 @@
+{
+  "version": "1",
+  "updated_at": "2026-04-10T00:00:00Z",
+  "widgets": [
+    {
+      "id": "windy-clock-official",
+      "name": "Windy Clock",
+      "slug": "windy-clock",
+      "author": "windy-team",
+      "description": "Analog + dijital saat, tarih gösterimi. Özelleştirilebilir tema desteği.",
+      "version": "1.0.0",
+      "tags": ["clock", "time", "minimal", "official"],
+      "category": "clock",
+      "preview_url": "",
+      "screenshots": [],
+      "download_url": "",
+      "download_count": 1240,
+      "rating": 4.8,
+      "rating_count": 89,
+      "windy_version_min": "0.1.0"
+    },
+    {
+      "id": "windy-system-official",
+      "name": "System Monitor",
+      "slug": "windy-system",
+      "author": "windy-team",
+      "description": "CPU, RAM, disk kullanımı ve canlı grafik. Simple mode ile sıfır kod.",
+      "version": "1.0.0",
+      "tags": ["system", "cpu", "ram", "disk", "official"],
+      "category": "system",
+      "preview_url": "",
+      "screenshots": [],
+      "download_url": "",
+      "download_count": 2103,
+      "rating": 4.9,
+      "rating_count": 142,
+      "windy_version_min": "0.1.0"
+    },
+    {
+      "id": "windy-network-official",
+      "name": "Network Monitor",
+      "slug": "windy-network",
+      "author": "windy-team",
+      "description": "Gerçek zamanlı ağ hızı ve trafik grafiği. Pro mode HTML widget örneği.",
+      "version": "1.0.0",
+      "tags": ["network", "speed", "graph", "pro", "official"],
+      "category": "network",
+      "preview_url": "",
+      "screenshots": [],
+      "download_url": "",
+      "download_count": 987,
+      "rating": 4.7,
+      "rating_count": 61,
+      "windy_version_min": "0.1.0"
+    }
+  ]
+}
