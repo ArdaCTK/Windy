@@ -14,7 +14,7 @@ import { refreshWidgets } from '../stores/widgets';
 // GitHub reponuzu oluşturduktan sonra aşağıdaki URL'yi güncelleyin:
 // "https://raw.githubusercontent.com/YOUR_USERNAME/windy-hub/main/registry.json"
 export const REGISTRY_URL =
-  'https://raw.githubusercontent.com/ArdaCTK/windy-hub/main/registry.json';
+  'https://raw.githubusercontent.com/ArdaCTK/WindyHub/main/registry.json';
 
 export interface HubWidget {
   id: string;
@@ -41,42 +41,60 @@ interface RegistryData {
 
 // ─── Offline fallback ─────────────────────────────────────────────────────
 const FALLBACK: HubWidget[] = [
-  { id:'catppuccin-clock',      name:'Catppuccin Clock',       slug:'catppuccin-clock',
-    author:'windy-team', description:'Analog + dijital saat, Catppuccin Mocha.',
-    version:'1.0.0', tags:['clock','catppuccin','official'], category:'clock',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-system',     name:'Catppuccin System',      slug:'catppuccin-system',
-    author:'windy-team', description:'CPU, RAM, Disk, Ağ monitörü — Catppuccin.',
-    version:'1.0.0', tags:['system','cpu','ram','catppuccin','official'], category:'system',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-lyrics',     name:'Catppuccin Lyrics',      slug:'catppuccin-lyrics',
-    author:'windy-team', description:'LRCLib API ile senkronize şarkı sözleri.',
-    version:'1.0.0', tags:['lyrics','media','catppuccin','pro','official'], category:'media',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-media',      name:'Catppuccin Media',       slug:'catppuccin-media',
-    author:'windy-team', description:'Now Playing — albüm kapağı, kontroller.',
-    version:'1.0.0', tags:['media','music','catppuccin','official'], category:'media',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-weather',    name:'Catppuccin Weather Pro', slug:'catppuccin-weather',
-    author:'windy-team', description:'7 günlük tahmin grafiği — Open-Meteo.',
-    version:'1.0.0', tags:['weather','chart','catppuccin','pro','official'], category:'weather',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-pomodoro',   name:'Catppuccin Pomodoro',    slug:'catppuccin-pomodoro',
-    author:'windy-team', description:'Pomodoro — istatistikler, bildirim, streak.',
-    version:'1.0.0', tags:['pomodoro','productivity','catppuccin','official'], category:'productivity',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-visualizer', name:'Catppuccin Visualizer',  slug:'catppuccin-visualizer',
-    author:'windy-team', description:'Web Audio API ses görselleştirici.',
-    version:'1.0.0', tags:['visualizer','audio','catppuccin','pro','official'], category:'custom',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-todo',       name:'Catppuccin Todo',        slug:'catppuccin-todo',
-    author:'windy-team', description:'Yapılacaklar — öncelik, filtre, kalıcı.',
-    version:'1.0.0', tags:['todo','productivity','catppuccin','official'], category:'productivity',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
-  { id:'catppuccin-launcher',   name:'Catppuccin Launcher',    slug:'catppuccin-launcher',
-    author:'windy-team', description:'App + site kısayolları, sürükle-bırak.',
-    version:'1.0.0', tags:['launcher','apps','catppuccin','official'], category:'custom',
-    preview_url:'', download_url:'', download_count:0, rating:5, rating_count:1 },
+  {
+    id: 'catppuccin-clock', name: 'Catppuccin Clock', slug: 'catppuccin-clock',
+    author: 'windy-team', description: 'Analog + dijital saat, Catppuccin Mocha.',
+    version: '1.0.0', tags: ['clock', 'catppuccin', 'official'], category: 'clock',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-system', name: 'Catppuccin System', slug: 'catppuccin-system',
+    author: 'windy-team', description: 'CPU, RAM, Disk, Ağ monitörü — Catppuccin.',
+    version: '1.0.0', tags: ['system', 'cpu', 'ram', 'catppuccin', 'official'], category: 'system',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-lyrics', name: 'Catppuccin Lyrics', slug: 'catppuccin-lyrics',
+    author: 'windy-team', description: 'LRCLib API ile senkronize şarkı sözleri.',
+    version: '1.0.0', tags: ['lyrics', 'media', 'catppuccin', 'pro', 'official'], category: 'media',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-media', name: 'Catppuccin Media', slug: 'catppuccin-media',
+    author: 'windy-team', description: 'Now Playing — albüm kapağı, kontroller.',
+    version: '1.0.0', tags: ['media', 'music', 'catppuccin', 'official'], category: 'media',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-weather', name: 'Catppuccin Weather Pro', slug: 'catppuccin-weather',
+    author: 'windy-team', description: '7 günlük tahmin grafiği — Open-Meteo.',
+    version: '1.0.0', tags: ['weather', 'chart', 'catppuccin', 'pro', 'official'], category: 'weather',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-pomodoro', name: 'Catppuccin Pomodoro', slug: 'catppuccin-pomodoro',
+    author: 'windy-team', description: 'Pomodoro — istatistikler, bildirim, streak.',
+    version: '1.0.0', tags: ['pomodoro', 'productivity', 'catppuccin', 'official'], category: 'productivity',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-visualizer', name: 'Catppuccin Visualizer', slug: 'catppuccin-visualizer',
+    author: 'windy-team', description: 'Web Audio API ses görselleştirici.',
+    version: '1.0.0', tags: ['visualizer', 'audio', 'catppuccin', 'pro', 'official'], category: 'custom',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-todo', name: 'Catppuccin Todo', slug: 'catppuccin-todo',
+    author: 'windy-team', description: 'Yapılacaklar — öncelik, filtre, kalıcı.',
+    version: '1.0.0', tags: ['todo', 'productivity', 'catppuccin', 'official'], category: 'productivity',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
+  {
+    id: 'catppuccin-launcher', name: 'Catppuccin Launcher', slug: 'catppuccin-launcher',
+    author: 'windy-team', description: 'App + site kısayolları, sürükle-bırak.',
+    version: '1.0.0', tags: ['launcher', 'apps', 'catppuccin', 'official'], category: 'custom',
+    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
+  },
 ];
 
 // ─── Cache ────────────────────────────────────────────────────────────────
@@ -139,8 +157,8 @@ export async function downloadAndInstall(
   }
 
   onProgress?.(90);
-  const blob    = new Blob(chunks);
-  const arrBuf  = await blob.arrayBuffer();
+  const blob = new Blob(chunks);
+  const arrBuf = await blob.arrayBuffer();
   const { tempDir } = await import('@tauri-apps/api/path');
   const { writeFile } = await import('@tauri-apps/plugin-fs');
   const tmpPath = (await tempDir()) + `windy_${widget.id}.windy`;

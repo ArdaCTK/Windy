@@ -180,7 +180,7 @@
       <button class="btn-g" onclick={refresh}>{t.refresh}</button>
       <a
         class="btn-hub"
-        href="https://github.com/ArdaCTK/windy-hub"
+        href="https://github.com/ArdaCTK/WindyHub"
         target="_blank">Hub ↗</a
       >
     </div>
