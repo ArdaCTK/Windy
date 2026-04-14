@@ -69,6 +69,13 @@ pub struct ClockData {
     pub minute: u32,
     pub second: u32,
     pub unix: i64,
+    // Language-specific fields
+    pub day_en: String,
+    pub day_tr: String,
+    pub month_en: String,
+    pub month_tr: String,
+    pub date_en: String,
+    pub date_tr: String,
 }
 
 /// Batarya veri paketi

@@ -2,7 +2,7 @@
 name        = "Visualizer"
 version     = "1.0.0"
 author      = "windy"
-description = "CPU verisiyle çalışan ses görselleştirici (mikrofon gerekmez)"
+description = "Audio visualizer running on CPU data (no microphone needed)"
 tags        = ["visualizer", "audio", "cpu", "animated"]
 
 [window]

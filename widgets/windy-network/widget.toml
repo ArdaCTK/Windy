@@ -2,7 +2,7 @@
 name        = "Network Monitor"
 version     = "1.0.0"
 author      = "windy"
-description = "Ağ hızı ve trafik takibi — Pro mode örneği"
+description = "Network speed and traffic tracking — Pro mode example"
 tags        = ["network", "pro", "graph"]
 
 [window]

@@ -178,7 +178,12 @@ pub struct DataConfig {
     /// Harici HTTP endpoint'leri (key → url)
     #[serde(default)]
     pub http: Vec<HttpEndpoint>,
+    /// Language for localized data (e.g., "en", "tr", "de")
+    #[serde(default = "default_language")]
+    pub language: String,
 }
+
+fn default_language() -> String { "en".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HttpEndpoint {

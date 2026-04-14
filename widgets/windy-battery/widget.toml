@@ -2,7 +2,7 @@
 name        = "Battery"
 version     = "1.0.0"
 author      = "windy"
-description = "Batarya seviyesi ve şarj durumu"
+description = "Battery level and charging status"
 tags        = ["battery", "power", "minimal"]
 
 [window]
@@ -29,7 +29,7 @@ sources = ["battery"]
 
 [[components]]
 type      = "text"
-value     = "BATARYA"
+value     = "BATTERY"
 x         = 14
 y         = 14
 font_size = 9
@@ -67,7 +67,7 @@ color     = "#ffffff50"
 
 [[components]]
 type      = "text"
-value     = "şarjda"
+value     = "charging"
 x         = "right-14"
 y         = 52
 font_size = 9

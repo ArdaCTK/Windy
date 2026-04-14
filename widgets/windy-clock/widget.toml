@@ -2,7 +2,7 @@
 name        = "Windy Clock"
 version     = "1.0.0"
 author      = "windy"
-description = "Analog + dijital saat ve tarih widget'ı"
+description = "Analog + digital clock and date widget"
 tags        = ["clock", "time", "minimal"]
 
 [window]
@@ -28,6 +28,7 @@ interval = 1000
 
 [data]
 sources = ["clock"]
+language = "en"
 
 [[components]]
 type   = "shape"
@@ -60,7 +61,7 @@ align       = "center"
 
 [[components]]
 type      = "text"
-value     = "{{clock.day}}"
+value     = "{{clock.day_en}}"
 x         = 90
 y         = 182
 font_size = 11

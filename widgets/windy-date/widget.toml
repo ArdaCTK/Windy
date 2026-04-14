@@ -2,7 +2,7 @@
 name        = "Date"
 version     = "1.0.0"
 author      = "windy"
-description = "Tarih, gün ve hafta bilgisi gösteren minimal widget"
+description = "Minimal widget showing date, day and week information"
 tags        = ["clock", "date", "minimal"]
 
 [window]
@@ -26,10 +26,11 @@ interval = 60000
 
 [data]
 sources = ["clock"]
+language = "en"
 
 [[components]]
 type        = "text"
-value       = "{{clock.day}}"
+value       = "{{clock.day_en}}"
 x           = 18
 y           = 16
 font_size   = 11
@@ -39,7 +40,7 @@ letter_spacing = 1
 
 [[components]]
 type      = "text"
-value     = "{{clock.date}}"
+value     = "{{clock.date_en}}"
 x         = 18
 y         = 36
 font_size = 22

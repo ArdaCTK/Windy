@@ -125,23 +125,41 @@ impl DataCollector {
 
     fn collect_clock(&self) -> ClockData {
         let now = Local::now();
+        let days_en   = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
         let days_tr   = ["Pazar","Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi"];
+        let months_en = ["January","February","March","April","May","June",
+                         "July","August","September","October","November","December"];
         let months_tr = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran",
                          "Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
         let wi = now.weekday() as usize % 7;
         let mi = (now.month() as usize).saturating_sub(1).min(11);
+        
+        let day_en = days_en[wi].to_string();
+        let day_tr = days_tr[wi].to_string();
+        let month_en = months_en[mi].to_string();
+        let month_tr = months_tr[mi].to_string();
+        let date_en = format!("{} {} {}", now.day(), month_en, now.year());
+        let date_tr = format!("{} {} {}", now.day(), month_tr, now.year());
+        
         ClockData {
             time:         now.format("%H:%M").to_string(),
             time_seconds: now.format("%H:%M:%S").to_string(),
-            date:         format!("{} {} {}", now.day(), months_tr[mi], now.year()),
+            date:         date_en.clone(), // Default to English
             date_short:   now.format("%d.%m.%Y").to_string(),
-            day:          days_tr[wi].to_string(),
-            month:        months_tr[mi].to_string(),
+            day:          day_en.clone(), // Default to English
+            month:        month_en.clone(), // Default to English
             year:         now.year() as u32,
             hour:         now.hour(),
             minute:       now.minute(),
             second:       now.second(),
             unix:         now.timestamp(),
+            // Language-specific fields
+            day_en,
+            day_tr,
+            month_en,
+            month_tr,
+            date_en,
+            date_tr,
         }
     }
 
@@ -173,7 +191,7 @@ impl DataCollector {
                 let charging = s.ACLineStatus == 1;
                 let available = s.BatteryFlag != 128 && s.BatteryFlag != 255; // 128=no battery
                 let time_left = if s.BatteryLifeTime == u32::MAX || charging {
-                    if charging { "Şarjda".to_string() } else { "N/A".to_string() }
+                    if charging { "Charging".to_string() } else { "N/A".to_string() }
                 } else {
                     let m = s.BatteryLifeTime / 60;
                     if m >= 60 { format!("{}s {}d", m/60, m%60) } else { format!("{}d", m) }
