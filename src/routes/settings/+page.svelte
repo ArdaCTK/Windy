@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { settings, persistSettings } from '../../stores/settings';
-  import type { GlobalSettings } from '../../lib/tauri';
-  import { invoke } from '@tauri-apps/api/core';
-  import { onMount, onDestroy } from 'svelte';
-  import LogViewer from '../../components/LogViewer.svelte';
-  import { startLogListener, stopLogListener } from '../../stores/log';
+  import { settings, persistSettings } from "../../stores/settings";
+  import type { GlobalSettings } from "../../lib/tauri";
+  import { invoke } from "@tauri-apps/api/core";
+  import { onMount, onDestroy } from "svelte";
+  import LogViewer from "../../components/LogViewer.svelte";
+  import { startLogListener, stopLogListener } from "../../stores/log";
 
   let draft = $state<GlobalSettings>({ ...$settings });
   let saved = $state(false);
@@ -23,9 +23,11 @@
 
   async function save() {
     await persistSettings(draft);
-    try { await invoke('set_autostart', { enabled: draft.autostart }); } catch {}
+    try {
+      await invoke("set_autostart", { enabled: draft.autostart });
+    } catch {}
     saved = true;
-    setTimeout(() => saved = false, 2000);
+    setTimeout(() => (saved = false), 2000);
   }
 
   function reset() {
@@ -37,14 +39,16 @@
       title: "Ayarlar",
       general: "Genel",
       hideFullscreen: "Tam Ekranda Gizle",
-      hideFullscreenDesc: "Oyun veya video tam ekrandayken tüm widgetları gizler",
+      hideFullscreenDesc:
+        "Oyun veya video tam ekrandayken tüm widgetları gizler",
       autostart: "Windows Başlangıcında Çalıştır",
       autostartDesc: "Windy'yi Windows açılışında arka planda başlatır",
       tray: "Sistem Tepsisi İkonu",
       trayDesc: "Görev çubuğu sistem tepsisinde Windy ikonunu gösterir",
       perf: "Performans",
       updateInterval: "Güncelleme Aralığı",
-      updateIntervalDesc: "Sistem verilerinin kaç milisaniyede bir güncelleneceği (minimum: 100ms)",
+      updateIntervalDesc:
+        "Sistem verilerinin kaç milisaniyede bir güncelleneceği (minimum: 100ms)",
       appearance: "Görünüm",
       language: "Dil",
       languageDesc: "Windy arayüz dili",
@@ -57,20 +61,22 @@
       btnRevert: "Geri Al",
       btnSave: "Kaydet",
       logs: "Geliştirici Logları",
-      logsDesc: "Widget console.log çıktıları"
+      logsDesc: "Widget console.log çıktıları",
     },
     en: {
       title: "Settings",
       general: "General",
       hideFullscreen: "Hide on Fullscreen",
-      hideFullscreenDesc: "Hides all widgets when a game or video is fullscreen",
+      hideFullscreenDesc:
+        "Hides all widgets when a game or video is fullscreen",
       autostart: "Run on Windows Startup",
       autostartDesc: "Starts Windy in the background when Windows boots",
       tray: "System Tray Icon",
       trayDesc: "Shows the Windy icon in the taskbar system tray",
       perf: "Performance",
       updateInterval: "Update Interval",
-      updateIntervalDesc: "How often system data is refreshed in milliseconds (minimum: 100ms)",
+      updateIntervalDesc:
+        "How often system data is refreshed in milliseconds (minimum: 100ms)",
       appearance: "Appearance",
       language: "Language",
       languageDesc: "Windy interface language",
@@ -83,11 +89,11 @@
       btnRevert: "Revert",
       btnSave: "Save",
       logs: "Developer Logs",
-      logsDesc: "Widget console.log outputs"
-    }
+      logsDesc: "Widget console.log outputs",
+    },
   };
 
-  const t = $derived(i18n[draft.language === 'tr' ? 'tr' : 'en']);
+  const t = $derived(i18n[draft.language === "tr" ? "tr" : "en"]);
 </script>
 
 <div class="settings-page">
@@ -157,12 +163,13 @@
       </div>
 
       <div class="update-presets">
-        {#each [[100,'100ms'],[500,'500ms'],[1000,'1s'],[2000,'2s'],[5000,'5s']] as [val, label]}
+        {#each [[100, "100ms"], [500, "500ms"], [1000, "1s"], [2000, "2s"], [5000, "5s"]] as [val, label]}
           <button
             class="preset-btn"
             class:active={draft.update_interval_ms === val}
-            onclick={() => draft.update_interval_ms = val as number}
-          >{label}</button>
+            onclick={() => (draft.update_interval_ms = val as number)}
+            >{label}</button
+          >
         {/each}
       </div>
     </section>
@@ -195,11 +202,23 @@
         </div>
       </div>
       <div class="about-links">
-        <a href="https://github.com/windy-app/windy" class="about-link" target="_blank">GitHub</a>
+        <a
+          href="https://github.com/ArdaCTK/Windy"
+          class="about-link"
+          target="_blank">GitHub</a
+        >
         <span class="link-sep">·</span>
-        <a href="https://windy.dev/docs" class="about-link" target="_blank">{t.docs}</a>
+        <a
+          href="https://windywidget.vercel.app/#/docs"
+          class="about-link"
+          target="_blank">{t.docs}</a
+        >
         <span class="link-sep">·</span>
-        <a href="https://windy.dev/hub" class="about-link" target="_blank">{t.hub}</a>
+        <a
+          href="https://windywidget.vercel.app/#/hub"
+          class="about-link"
+          target="_blank">{t.hub}</a
+        >
       </div>
     </section>
 
@@ -223,69 +242,279 @@
 </div>
 
 <style>
-  .settings-page { height:100%; display:flex; flex-direction:column; overflow:hidden; }
-  .page-header { padding:16px 24px 12px; border-bottom:1px solid var(--border-subtle); flex-shrink:0; }
-  .page-title { font-size:16px; font-weight:600; color:var(--text-primary); }
+  .settings-page {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .page-header {
+    padding: 16px 24px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+  .page-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
 
   /* Changed max-width to 800px and added margin: 0 auto to center it and occupy more space, fixing the empty right side bug */
-  .settings-layout { flex:1; overflow-y:auto; padding:20px 24px; display:flex; flex-direction:column; gap:32px; max-width:800px; width:100%; margin: 0 auto; }
+  .settings-layout {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    max-width: 800px;
+    width: 100%;
+    margin: 0 auto;
+  }
 
-  .settings-section { display:flex; flex-direction:column; gap:4px; }
-  .section-title { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.8px; color:var(--text-muted); margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border-subtle); }
+  .settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
 
-  .setting-row { display:flex; align-items:center; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--border-subtle); gap:16px; }
-  .setting-row:last-of-type { border-bottom:none; }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    gap: 16px;
+  }
+  .setting-row:last-of-type {
+    border-bottom: none;
+  }
 
-  .setting-info { display:flex; flex-direction:column; gap:3px; flex:1; }
-  .setting-label { font-size:13px; color:var(--text-primary); }
-  .setting-desc { font-size:11px; color:var(--text-muted); line-height:1.4; }
+  .setting-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+  }
+  .setting-label {
+    font-size: 13px;
+    color: var(--text-primary);
+  }
+  .setting-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
 
   /* Toggle */
-  .toggle { position:relative; display:inline-flex; cursor:pointer; }
-  .toggle input { position:absolute; opacity:0; width:0; height:0; }
+  .toggle {
+    position: relative;
+    display: inline-flex;
+    cursor: pointer;
+  }
+  .toggle input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
   .toggle-track {
-    width:36px; height:20px; background:var(--bg-card-hover); border:1px solid var(--border);
-    border-radius:10px; transition:all var(--t-normal); position:relative;
+    width: 36px;
+    height: 20px;
+    background: var(--bg-card-hover);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: all var(--t-normal);
+    position: relative;
   }
   .toggle-track::after {
-    content:''; position:absolute; top:2px; left:2px; width:14px; height:14px;
-    border-radius:50%; background:var(--text-muted); transition:all var(--t-normal);
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: all var(--t-normal);
   }
-  .toggle input:checked + .toggle-track { background:var(--accent); border-color:var(--accent); }
-  .toggle input:checked + .toggle-track::after { left:18px; background:#fff; }
+  .toggle input:checked + .toggle-track {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .toggle input:checked + .toggle-track::after {
+    left: 18px;
+    background: #fff;
+  }
 
   /* Number input */
-  .input-group { display:flex; align-items:center; gap:6px; }
-  .number-input { width:80px; background:var(--bg-input); border:1px solid var(--border); border-radius:var(--radius-sm); padding:5px 10px; color:var(--text-primary); font-size:13px; font-family:var(--font-mono); outline:none; text-align:right; }
-  .number-input:focus { border-color:var(--accent); }
-  .input-suffix { font-size:12px; color:var(--text-muted); }
+  .input-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .number-input {
+    width: 80px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 5px 10px;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-family: var(--font-mono);
+    outline: none;
+    text-align: right;
+  }
+  .number-input:focus {
+    border-color: var(--accent);
+  }
+  .input-suffix {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
 
-  .update-presets { display:flex; gap:6px; flex-wrap:wrap; padding:8px 0 4px; }
-  .preset-btn { padding:4px 10px; font-size:11px; border:1px solid var(--border); border-radius:20px; background:none; color:var(--text-secondary); cursor:pointer; transition:all var(--t-fast); }
-  .preset-btn:hover { color:var(--text-primary); border-color:var(--border-focus); }
-  .preset-btn.active { background:var(--accent-dim); color:var(--accent); border-color:var(--accent); }
+  .update-presets {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 8px 0 4px;
+  }
+  .preset-btn {
+    padding: 4px 10px;
+    font-size: 11px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .preset-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--border-focus);
+  }
+  .preset-btn.active {
+    background: var(--accent-dim);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
 
   /* Select */
-  .select-input { background:var(--bg-input); border:1px solid var(--border); border-radius:var(--radius-sm); padding:5px 10px; color:var(--text-primary); font-size:12px; outline:none; cursor:pointer; }
-  .select-input:focus { border-color:var(--accent); }
+  .select-input {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 5px 10px;
+    color: var(--text-primary);
+    font-size: 12px;
+    outline: none;
+    cursor: pointer;
+  }
+  .select-input:focus {
+    border-color: var(--accent);
+  }
 
   /* About */
-  .about-card { display:flex; align-items:center; gap:16px; padding:14px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); }
-  .about-logo { font-size:32px; color:var(--accent); }
-  .about-name { font-size:15px; font-weight:600; color:var(--text-primary); }
-  .about-ver { font-size:11px; color:var(--text-muted); font-family:var(--font-mono); margin-top:2px; }
-  .about-desc { font-size:12px; color:var(--text-secondary); margin-top:4px; }
-  .about-links { display:flex; align-items:center; gap:8px; padding:8px 0; }
-  .about-link { font-size:12px; color:var(--accent); text-decoration:none; }
-  .about-link:hover { text-decoration:underline; }
-  .link-sep { color:var(--text-muted); }
+  .about-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .about-logo {
+    font-size: 32px;
+    color: var(--accent);
+  }
+  .about-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .about-ver {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    margin-top: 2px;
+  }
+  .about-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 4px;
+  }
+  .about-links {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+  }
+  .about-link {
+    font-size: 12px;
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .about-link:hover {
+    text-decoration: underline;
+  }
+  .link-sep {
+    color: var(--text-muted);
+  }
 
   /* Save bar */
-  .save-bar { display:flex; align-items:center; justify-content:space-between; padding:12px 24px; border-top:1px solid var(--border-subtle); background:var(--bg-surface); flex-shrink:0; }
-  .save-hint { font-size:12px; color:var(--text-muted); }
-  .save-actions { display:flex; gap:8px; }
-  .btn-ghost { padding:6px 14px; font-size:12px; border:1px solid var(--border); border-radius:var(--radius-sm); background:none; color:var(--text-secondary); cursor:pointer; transition:all var(--t-fast); }
-  .btn-ghost:hover { color:var(--text-primary); border-color:var(--border-focus); }
-  .btn-primary { padding:6px 16px; font-size:12px; border:none; border-radius:var(--radius-sm); background:var(--accent); color:#fff; cursor:pointer; font-weight:500; }
-  .btn-primary:hover { background:var(--accent-hover); }
+  .save-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    flex-shrink: 0;
+  }
+  .save-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .save-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .btn-ghost {
+    padding: 6px 14px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .btn-ghost:hover {
+    color: var(--text-primary);
+    border-color: var(--border-focus);
+  }
+  .btn-primary {
+    padding: 6px 16px;
+    font-size: 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .btn-primary:hover {
+    background: var(--accent-hover);
+  }
 </style>
