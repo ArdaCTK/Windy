@@ -81,12 +81,12 @@ impl WidgetManager {
         Ok(config)
     }
 
-    /// Pro mode mu yoksa simple mode mu? index.html varlığına göre karar verilir
+    /// Advanced Mode mu yoksa simple mode mu? index.html varlığına göre karar verilir
     pub fn is_pro_mode(widget_path: &Path) -> bool {
         widget_path.join("index.html").exists()
     }
 
-    /// Widget için HTML içeriği üretir (pro mode → dosya okur, simple → renderer)
+    /// Widget için HTML içeriği üretir (Advanced Mode → dosya okur, simple → renderer)
     pub fn build_html(widget_path: &Path, config: &WidgetConfig) -> Result<String> {
         if Self::is_pro_mode(widget_path) {
             let html_path = widget_path.join("index.html");

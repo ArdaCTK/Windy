@@ -1,59 +1,61 @@
 # ≋ Windy
+[![EN](https://img.shields.io/badge/lang-English-blue)](README.md)
+[![TR](https://img.shields.io/badge/lang-Türkçe-red)](README_TR.md) 
 
-**Modern, açık kaynaklı Windows masaüstü widget motoru**
+**Modern, open-source Windows desktop widget engine**
 
-Rainmeter'dan ilham alan, sıfırdan modern teknolojilerle yazılmış performanslı bir widget platformu. Her widget bağımsız bir şeffaf penceredir.
+Inspired by Rainmeter, a high-performance widget platform written from scratch with modern technologies. Each widget is an independent transparent window.
 
-> *"Her şeyi yapabilirsin, ama yapmak zorunda değilsin."*
-
----
-
-## Özellikler
-
-- **İki kullanıcı modu** — Kolay `widget.toml` veya tam HTML/CSS/JS özgürlüğü
-- **Sınırsız özelleştirme** — Pro modda CDN dahil her web teknolojisi kullanılabilir
-- **Canlı sistem verisi** — CPU, RAM, Disk, Ağ, GPU, Batarya, Medya, Saat
-- **Harici API desteği** — Widgetlar dilediğiniz HTTP endpoint'ini çekebilir
-- **Widget-arası IPC** — Event bus ile widgetlar birbirleriyle haberleşebilir
-- **Kalıcı storage** — Her widget için SQLite tabanlı key-value depolama
-- **Tam ekran gizleme** — Oyun/video açıkken widgetlar otomatik gizlenir
-- **Marketplace** — Windy Hub üzerinden widget indirme ve paylaşma
+> *"You can do anything, but you don't have to do everything."*
 
 ---
 
-## Kurulum
+## Features
 
-### Gereksinimler
+- **Two user modes** — Easy `widget.toml` or full HTML/CSS/JS freedom
+- **Unlimited customization** — Any web technology can be used in Advanced Mode, including CDNs
+- **Live system data** — CPU, RAM, Disk, Network, GPU, Battery, Media, Clock
+- **External API support** — Widgets can fetch any HTTP endpoint
+- **Inter-widget IPC** — Widgets can communicate with each other via event bus
+- **Persistent storage** — SQLite-based key-value storage for each widget
+- **Fullscreen hiding** — Widgets automatically hide when games/videos are open
+- **Marketplace** — Download and share widgets via Windy Hub
 
-| Araç | Versiyon |
+---
+
+## Installation
+
+### Requirements
+
+| Tool | Version |
 |------|----------|
 | Rust | ≥ 1.77 |
 | Node.js | ≥ 20 |
-| WebView2 | Windows 10/11'de yüklü gelir |
+| WebView2 | Comes pre-installed on Windows 10/11 |
 
-### Geliştirme Modu
+### Development Mode
 
 ```bash
-git clone https://github.com/windy-app/windy
+git clone https://github.com/ArdaCTK/windy
 cd windy
 npm install
 npm run tauri dev
 ```
 
-### Üretim Derlemesi
+### Production Build
 
 ```bash
 npm run tauri build
-# Çıktı: src-tauri/target/release/bundle/
+# Output: src-tauri/target/release/bundle/
 ```
 
 ---
 
-## Widget Geliştirme
+## Widget Development
 
-Her widget bir klasördür. Widgetları şu dizine koyun:
+Each widget is a folder. Place widgets in this directory:
 ```
-%APPDATA%\Windy\widgets\<widget-klasörü>\
+%APPDATA%\Roaming\Windy\widgets\<widget-folder>\
 ```
 
 ### Simple Mode — widget.toml
@@ -62,7 +64,7 @@ Her widget bir klasördür. Widgetları şu dizine koyun:
 [widget]
 name    = "System Monitor"
 version = "1.0.0"
-author  = "arda"
+author  = "ArdaCTK"
 tags    = ["system", "minimal"]
 
 [window]
@@ -104,7 +106,7 @@ background_color = "#ffffff15"
 border_radius    = 2
 ```
 
-### Pro Mode — index.html
+### Advanced Mode — index.html
 
 ```html
 <!DOCTYPE html>
@@ -119,17 +121,17 @@ border_radius    = 2
   <script type="module">
     const windy = window.__windy__;
 
-    // Canlı veri
+    // Live data
     windy.data.subscribe('cpu', (data) => {
       document.getElementById('cpu').textContent = data.usage.toFixed(1) + '%';
     });
 
-    // Harici API
+    // External API
     const weather = await windy.http.get('https://api.open-meteo.com/v1/forecast', {
       params: { latitude: 38.4, longitude: 27.1, current_weather: true }
     });
 
-    // Kalıcı storage
+    // Persistent storage
     await windy.storage.set('last_temp', weather.current_weather.temperature);
   </script>
 </body>
@@ -138,36 +140,36 @@ border_radius    = 2
 
 ---
 
-## Şablon Değişkenleri
+## Template Variables
 
-| Değişken | Açıklama |
-|----------|----------|
-| `{{cpu.usage}}` | CPU kullanımı % |
-| `{{cpu.cores}}` | Çekirdek sayısı |
-| `{{ram.usage}}` | RAM kullanımı % |
+| Variable | Description |
+|----------|-------------|
+| `{{cpu.usage}}` | CPU usage % |
+| `{{cpu.cores}}` | Core count |
+| `{{ram.usage}}` | RAM usage % |
 | `{{ram.used_gb}}` / `{{ram.total_gb}}` | RAM GB |
-| `{{disk.C.usage}}` | C diski kullanım % |
-| `{{disk.C.free_gb}}` | C diski boş GB |
-| `{{net.down_mb}}` / `{{net.up_mb}}` | Ağ MB/s |
+| `{{disk.C.usage}}` | C drive usage % |
+| `{{disk.C.free_gb}}` | C drive free GB |
+| `{{net.down_mb}}` / `{{net.up_mb}}` | Network MB/s |
 | `{{gpu.usage}}` / `{{gpu.temp}}` | GPU |
-| `{{battery.level}}` / `{{battery.charging}}` | Batarya |
-| `{{clock.time}}` / `{{clock.date}}` / `{{clock.day}}` | Saat/tarih |
-| `{{media.title}}` / `{{media.artist}}` | Çalan müzik |
-| `{{sys.hostname}}` / `{{sys.uptime}}` | Sistem bilgisi |
+| `{{battery.level}}` / `{{battery.charging}}` | Battery |
+| `{{clock.time}}` / `{{clock.date}}` / `{{clock.day}}` | Clock/date |
+| `{{media.title}}` / `{{media.artist}}` | Playing music |
+| `{{sys.hostname}}` / `{{sys.uptime}}` | System info |
 
 ---
 
 ## Windy JS API
 
 ```js
-// Veri
+// Data
 const cpu = await windy.data.get('cpu');
 const unsub = windy.data.subscribe('ram', (d) => console.log(d.usage));
 
 // HTTP
 const data = await windy.http.get('https://api.example.com/data');
 
-// Widget kontrolü
+// Widget control
 windy.widget.setSize(300, 200);
 windy.widget.setPosition(100, 50);
 windy.widget.setOpacity(0.8);
@@ -176,20 +178,20 @@ windy.widget.setOpacity(0.8);
 await windy.storage.set('key', 'value');
 const val = await windy.storage.get('key');
 
-// Sistem
+// System
 windy.system.openUrl('https://example.com');
-windy.system.notify('Başlık', 'Mesaj');
+windy.system.notify('Title', 'Message');
 const theme = await windy.system.getTheme(); // 'dark' | 'light'
 
-// Olaylar
+// Events
 windy.on('fullscreen-enter', () => { /* ... */ });
 windy.on('theme-change',     (t) => { /* ... */ });
 
-// Widget-arası IPC
+// Inter-widget IPC
 windy.ipc.emit('my-event', { data: 'hello' });
 windy.ipc.on('my-event',   (d) => console.log(d));
 
-// Medya kontrolü
+// Media control
 windy.media.play();
 windy.media.next();
 windy.media.setVolume(75);
@@ -197,19 +199,19 @@ windy.media.setVolume(75);
 
 ---
 
-## Widget Paketleme
+## Widget Packaging
 
 ```bash
-# .windy dosyası oluştur (ZIP formatı)
+# Create .windy file (ZIP format)
 cd my-widget && zip -r ../my-widget-1.0.0.windy .
 
-# Kurulum: Windy Manager → Widgetlar → Yükle
-# veya dosyaya çift tıkla
+# Installation: Windy Manager → Widgets → Install
+# or double-click the file
 ```
 
 ---
 
-## Proje Yapısı
+## Project Structure
 
 ```
 windy/
@@ -221,29 +223,29 @@ windy/
 │   └── commands/   Tauri command handlers
 ├── src/            Svelte Manager UI
 │   ├── routes/     Dashboard · Widgets · Marketplace · Settings
-│   ├── components/ UI bileşenleri
-│   └── stores/     State yönetimi
-└── widgets/        Örnek widgetlar
+│   ├── components/ UI components
+│   └── stores/     State management
+└── widgets/        Example widgets
     ├── windy-clock/
     ├── windy-system/
-    ├── windy-network/   ← Pro mode örneği
+    ├── windy-network/   ← Advanced Mode example
     ├── windy-battery/
     └── windy-date/
 ```
 
 ---
 
-## Katkı
+## Contributing
 
 ```bash
-git checkout -b feature/harika-ozellik
-git commit -m "feat: harika özellik eklendi"
-git push origin feature/harika-ozellik
-# → Pull Request aç
+git checkout -b feature/amazing-feature
+git commit -m "feat: amazing feature added"
+git push origin feature/amazing-feature
+# → Open Pull Request
 ```
 
 ---
 
-## Lisans
+## License
 
 MIT © Windy Contributors
