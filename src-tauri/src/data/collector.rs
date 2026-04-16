@@ -2,6 +2,7 @@ use super::types::*;
 use anyhow::Result;
 use chrono::{Datelike, Local, Timelike};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
+use std::time::{Duration, Instant};
 
 pub struct DataCollector {
     sys:           System,
@@ -9,6 +10,8 @@ pub struct DataCollector {
     networks:      Networks,
     prev_net_down: u64,
     prev_net_up:   u64,
+    last_media:    MediaData,
+    last_media_at: Instant,
 }
 
 impl DataCollector {
@@ -24,6 +27,8 @@ impl DataCollector {
             networks:      Networks::new_with_refreshed_list(),
             prev_net_down: 0,
             prev_net_up:   0,
+            last_media:    MediaData::default(),
+            last_media_at: Instant::now() - Duration::from_secs(10),
         }
     }
 
@@ -208,8 +213,15 @@ impl DataCollector {
         GpuData { available: false, ..Default::default() }
     }
 
-    fn collect_media(&self) -> MediaData {
-        super::media_smtc::get_media_info()
+    fn collect_media(&mut self) -> MediaData {
+        // SMTC thumbnail okumak pahalı; sık snapshot'ta tekrar okumayı sınırlıyoruz.
+        if self.last_media_at.elapsed() < Duration::from_secs(3) {
+            return self.last_media.clone();
+        }
+        let media = super::media_smtc::get_media_info();
+        self.last_media = media.clone();
+        self.last_media_at = Instant::now();
+        media
     }
 
     fn collect_audio(&self) -> AudioData {

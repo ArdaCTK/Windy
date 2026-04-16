@@ -69,6 +69,10 @@ fn get_media_inner() -> Result<MediaData, Box<dyn std::error::Error>> {
         let stream_ref = props.Thumbnail()?;
         let stream = stream_ref.OpenReadAsync()?.get()?;
         let size = stream.Size()? as usize;
+        // Büyük albüm görselleri event payload'ını şişirip RAM/CPU maliyetini artırıyor.
+        if size > 256 * 1024 {
+            return Err("thumbnail too large".into());
+        }
         let mut buffer = vec![0u8; size];
 
         use windows::Storage::Streams::DataReader;

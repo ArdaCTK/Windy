@@ -77,6 +77,10 @@ pub async fn exec_command(
     command: String,
     args: Vec<String>,
 ) -> Result<String, String> {
+    let allow = std::env::var("WINDY_ALLOW_EXEC").ok().as_deref() == Some("1");
+    if !allow {
+        return Err("Command execution is disabled by default (set WINDY_ALLOW_EXEC=1 to enable).".into());
+    }
     let output = std::process::Command::new(&command)
         .args(&args)
         .output()

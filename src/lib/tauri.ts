@@ -28,6 +28,8 @@ export interface RunningWidget {
   width: number;
   height: number;
   is_pro_mode: boolean;
+  transparency: boolean;
+  hide_on_fullscreen: boolean;
 }
 
 export interface GlobalSettings {
@@ -67,6 +69,13 @@ export interface MonitorInfo {
   name: string;
 }
 
+export interface MarketplaceMetric {
+  widget_id: string;
+  download_count: number;
+  rating_total: number;
+  rating_count: number;
+}
+
 // ─── Widget Commands ────────────────────────────────────────────────────────
 
 export const listInstalledWidgets = () =>
@@ -87,6 +96,13 @@ export const updateWidgetPosition = (instanceId: string, x: number, y: number) =
 export const updateWidgetSize = (instanceId: string, width: number, height: number) =>
   invoke<void>('update_widget_size', { instanceId, width, height });
 
+export const updateWidgetWindowPrefs = (
+  instanceId: string,
+  transparency: boolean,
+  hideOnFullscreen: boolean
+) =>
+  invoke<void>('update_widget_window_prefs', { instanceId, transparency, hideOnFullscreen });
+
 export const hideWidget = (instanceId: string) =>
   invoke<void>('hide_widget', { instanceId });
 
@@ -98,6 +114,15 @@ export const installWidgetPackage = (packagePath: string) =>
 
 export const downloadAndInstallWidget = (downloadUrl: string, widgetId: string) =>
   invoke<string>('download_and_install_widget', { downloadUrl, widgetId });
+
+export const listMarketplaceMetrics = () =>
+  invoke<MarketplaceMetric[]>('list_marketplace_metrics');
+
+export const rateWidget = (widgetId: string, rating: number) =>
+  invoke<void>('rate_widget', { widgetId, rating });
+
+export const reloadWidgetByPath = (widgetPath: string) =>
+  invoke<void>('reload_widget_by_path', { widgetPath });
 
 export const uninstallWidget = (widgetPath: string) =>
   invoke<void>('uninstall_widget', { widgetPath });
@@ -140,9 +165,9 @@ export const onDataUpdate = (callback: (snap: SystemSnapshot) => void) =>
   listen<SystemSnapshot>('windy://data-update', (e) => callback(e.payload));
 
 export const onRestoreWidget = (
-  callback: (data: { widget_path: string; x: number; y: number }) => void
+  callback: (data: { widget_path: string; x: number; y: number; width?: number; height?: number }) => void
 ) =>
-  listen<{ widget_path: string; x: number; y: number }>(
+  listen<{ widget_path: string; x: number; y: number; width?: number; height?: number }>(
     'windy://restore-widget', (e) => callback(e.payload)
   );
 

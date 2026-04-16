@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { RunningWidget } from '../lib/tauri';
   import { invoke } from '@tauri-apps/api/core';
-  import { updateWidgetPosition, updateWidgetSize, closeWidget, showWidget, hideWidget, getWidgetPosition } from '../lib/tauri';
+  import { updateWidgetPosition, updateWidgetSize, closeWidget, showWidget, hideWidget, getWidgetPosition, updateWidgetWindowPrefs, reloadWidgetByPath } from '../lib/tauri';
   import { refreshWidgets } from '../stores/widgets';
   import { settings } from '../stores/settings';
 
@@ -12,6 +12,8 @@
   let w      = $state(widget.width);
   let h      = $state(widget.height);
   let hidden = $state(false);
+  let transparency = $state(widget.transparency);
+  let hideOnFullscreen = $state(widget.hide_on_fullscreen);
   let saving = $state(false);
 
   // Sync when a different widget is selected
@@ -20,6 +22,8 @@
     y = widget.y;
     w = widget.width;
     h = widget.height;
+    transparency = widget.transparency;
+    hideOnFullscreen = widget.hide_on_fullscreen;
   });
 
   // Poll real-time position every 500ms while panel is open
@@ -113,12 +117,24 @@
     onClose();
   }
 
+  async function applyWindowPrefs() {
+    saving = true;
+    try {
+      await updateWidgetWindowPrefs(widget.id, transparency, hideOnFullscreen);
+      // transparency değişimi bir sonraki launch/reload'da uygulanır
+      await reloadWidgetByPath(widget.path);
+      await refreshWidgets();
+    } finally {
+      saving = false;
+    }
+  }
+
   const i18n = {
     tr: {
-      position: "Konum (piksel)", X: "X", Y: "Y", snap: "Ekrana Yapıştır", tl: "Sol Üst", tc: "Üst Orta", tr: "Sağ Üst", lc: "Sol Orta", center: "Merkez", rc: "Sağ Orta", bl: "Sol Alt", bc: "Alt Orta", br: "Sağ Alt", size: "Boyut (piksel)", W: "G", H: "Y", opts: "Seçenekler", hide: "Gizle", close: "✕ Widgetı Kapat"
+      position: "Konum (piksel)", X: "X", Y: "Y", snap: "Ekrana Yapıştır", tl: "Sol Üst", tc: "Üst Orta", tr: "Sağ Üst", lc: "Sol Orta", center: "Merkez", rc: "Sağ Orta", bl: "Sol Alt", bc: "Alt Orta", br: "Sağ Alt", size: "Boyut (piksel)", W: "G", H: "Y", opts: "Seçenekler", hide: "Gizle", transparency: "Şeffaf Pencere", hideFs: "Tam Ekranda Gizle", close: "✕ Widgetı Kapat"
     },
     en: {
-      position: "Position (px)", X: "X", Y: "Y", snap: "Snap to Edge", tl: "Top Left", tc: "Top Center", tr: "Top Right", lc: "Left Center", center: "Center", rc: "Right Center", bl: "Bottom Left", bc: "Bottom Center", br: "Bottom Right", size: "Size (px)", W: "W", H: "H", opts: "Options", hide: "Hide", close: "✕ Close Widget"
+      position: "Position (px)", X: "X", Y: "Y", snap: "Snap to Edge", tl: "Top Left", tc: "Top Center", tr: "Top Right", lc: "Left Center", center: "Center", rc: "Right Center", bl: "Bottom Left", bc: "Bottom Center", br: "Bottom Right", size: "Size (px)", W: "W", H: "H", opts: "Options", hide: "Hide", transparency: "Transparent Window", hideFs: "Hide On Fullscreen", close: "✕ Close Widget"
     }
   };
   const t = $derived(i18n[$settings.language === 'tr' ? 'tr' : 'en']);
@@ -181,6 +197,8 @@
           hidden = !hidden;
         }
       }}/><span>{t.hide}</span></label>
+      <label class="opt"><input type="checkbox" bind:checked={transparency} onchange={applyWindowPrefs}/><span>{t.transparency}</span></label>
+      <label class="opt"><input type="checkbox" bind:checked={hideOnFullscreen} onchange={applyWindowPrefs}/><span>{t.hideFs}</span></label>
     </div>
   </section>
 

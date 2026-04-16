@@ -12,7 +12,6 @@
   let category = $state("all");
   let sort = $state("popular");
   let progress = $state<Record<string, number>>({});
-  let installed = $state<Set<string>>(new Set());
   let error = $state("");
 
   const i18n = {
@@ -140,14 +139,18 @@
   }
 
   async function install(w: HubWidget) {
-    if (w.id in progress || installed.has(w.id)) return;
+    if (w.id in progress) return;
+    if (w.installed) {
+      const yes = confirm("Bu widget zaten kurulu. Yeniden kurmak istiyor musun?");
+      if (!yes) return;
+    }
     error = "";
     progress = { ...progress, [w.id]: 0 };
     try {
       await downloadAndInstall(w, (pct) => {
         progress = { ...progress, [w.id]: pct };
       });
-      installed = new Set([...installed, w.id]);
+      await refresh();
     } catch (e: any) {
       error = `${w.name}: ${e.message || String(e)}`;
     } finally {
@@ -252,7 +255,7 @@
         <div class="wgrid">
           {#each filtered as w (w.id)}
             {@const pct = progress[w.id]}
-            {@const done = installed.has(w.id)}
+            {@const done = !!w.installed}
             <div class="wcard">
               <div class="wcard-img">
                 {#if w.preview_url}
@@ -281,7 +284,7 @@
               </div>
               <div class="wcard-ft">
                 {#if done}
-                  <button class="btn-done" disabled>{t.installed}</button>
+                  <button class="btn-done" onclick={() => install(w)}>{t.installed}</button>
                 {:else if pct != null}
                   <div class="progress">
                     <div class="prog-bar">
@@ -682,7 +685,7 @@
     border-radius: 5px;
     background: var(--success-dim);
     color: var(--success);
-    cursor: default;
+    cursor: pointer;
     font-weight: 500;
   }
   .progress {

@@ -38,6 +38,14 @@ pub struct WidgetState {
     pub height: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketplaceMetric {
+    pub widget_id: String,
+    pub download_count: u64,
+    pub rating_total: u64,
+    pub rating_count: u64,
+}
+
 pub struct SettingsDb {
     conn: Mutex<Connection>,
 }
@@ -67,6 +75,12 @@ impl SettingsDb {
                 key       TEXT NOT NULL,
                 value     TEXT NOT NULL,
                 PRIMARY KEY (widget_id, key)
+            );
+            CREATE TABLE IF NOT EXISTS marketplace_metrics (
+                widget_id      TEXT PRIMARY KEY,
+                download_count INTEGER NOT NULL DEFAULT 0,
+                rating_total   INTEGER NOT NULL DEFAULT 0,
+                rating_count   INTEGER NOT NULL DEFAULT 0
             );",
         )?;
 
@@ -123,7 +137,9 @@ impl SettingsDb {
     pub fn get_widget_states(&self) -> Result<Vec<WidgetState>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, widget_path, enabled, x, y, width, height FROM widget_states",
+            "SELECT id, widget_path, enabled, x, y, width, height
+             FROM widget_states
+             ORDER BY rowid DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(WidgetState {
@@ -155,6 +171,47 @@ impl SettingsDb {
                 state.height,
             ],
         )?;
+        Ok(())
+    }
+
+    pub fn get_widget_state_by_path(&self, widget_path: &str) -> Result<Option<WidgetState>> {
+        let conn = self.conn.lock().unwrap();
+        let result = conn.query_row(
+            "SELECT id, widget_path, enabled, x, y, width, height
+             FROM widget_states WHERE widget_path = ?1
+             ORDER BY rowid DESC LIMIT 1",
+            params![widget_path],
+            |row| {
+                Ok(WidgetState {
+                    id: row.get(0)?,
+                    widget_path: row.get(1)?,
+                    enabled: row.get::<_, i32>(2)? != 0,
+                    x: row.get(3)?,
+                    y: row.get(4)?,
+                    width: row.get::<_, u32>(5)?,
+                    height: row.get::<_, u32>(6)?,
+                })
+            },
+        );
+        match result {
+            Ok(v) => Ok(Some(v)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn disable_widget_by_path(&self, widget_path: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE widget_states SET enabled = 0 WHERE widget_path = ?1",
+            params![widget_path],
+        )?;
+        Ok(())
+    }
+
+    pub fn disable_all_widgets(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("UPDATE widget_states SET enabled = 0", [])?;
         Ok(())
     }
 
@@ -210,6 +267,47 @@ impl SettingsDb {
         conn.execute(
             "DELETE FROM widget_storage WHERE widget_id = ?1",
             params![widget_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_marketplace_metrics(&self) -> Result<Vec<MarketplaceMetric>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT widget_id, download_count, rating_total, rating_count
+             FROM marketplace_metrics",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(MarketplaceMetric {
+                widget_id: row.get(0)?,
+                download_count: row.get::<_, u64>(1)?,
+                rating_total: row.get::<_, u64>(2)?,
+                rating_count: row.get::<_, u64>(3)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn increment_widget_download(&self, widget_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO marketplace_metrics (widget_id, download_count, rating_total, rating_count)
+             VALUES (?1, 1, 0, 0)
+             ON CONFLICT(widget_id) DO UPDATE SET download_count = download_count + 1",
+            params![widget_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_widget_rating(&self, widget_id: &str, rating: u8) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO marketplace_metrics (widget_id, download_count, rating_total, rating_count)
+             VALUES (?1, 0, ?2, 1)
+             ON CONFLICT(widget_id) DO UPDATE SET
+               rating_total = rating_total + excluded.rating_total,
+               rating_count = rating_count + 1",
+            params![widget_id, rating as u64],
         )?;
         Ok(())
     }

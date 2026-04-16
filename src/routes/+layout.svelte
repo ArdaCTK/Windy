@@ -5,7 +5,7 @@
   import { startDataStream } from "../stores/data";
   import { loadSettings } from "../stores/settings";
   import { refreshWidgets } from "../stores/widgets";
-  import { onRestoreWidget, launchWidget } from "../lib/tauri";
+  import { onRestoreWidget, launchWidget, reloadWidgetByPath } from "../lib/tauri";
   import { listen } from "@tauri-apps/api/event";
 
   let { children } = $props();
@@ -33,6 +33,9 @@
       unHotReload = await listen<{ widget_dir: string }>(
         "windy://hot-reload",
         async (e) => {
+          try {
+            await reloadWidgetByPath(e.payload.widget_dir);
+          } catch {}
           await refreshWidgets();
         },
       );

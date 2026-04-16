@@ -1,4 +1,4 @@
 pub mod error;
 pub mod settings;
 
-pub use settings::{GlobalSettings, SettingsDb, WidgetState};
+pub use settings::{GlobalSettings, MarketplaceMetric, SettingsDb, WidgetState};

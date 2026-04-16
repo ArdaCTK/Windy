@@ -25,6 +25,8 @@ pub struct RunningWidget {
     pub width: u32,
     pub height: u32,
     pub is_pro_mode: bool,
+    pub transparency: bool,
+    pub hide_on_fullscreen: bool,
 }
 
 /// Kurulu bir widgetın metadata özeti (Manager UI için)
@@ -190,6 +192,22 @@ impl WidgetManager {
         }
     }
 
+    pub fn update_running_size(&self, id: &str, width: u32, height: u32) {
+        let mut running = self.running.lock().unwrap();
+        if let Some(w) = running.get_mut(id) {
+            w.width = width;
+            w.height = height;
+        }
+    }
+
+    pub fn update_running_window_prefs(&self, id: &str, transparency: bool, hide_on_fullscreen: bool) {
+        let mut running = self.running.lock().unwrap();
+        if let Some(w) = running.get_mut(id) {
+            w.transparency = transparency;
+            w.hide_on_fullscreen = hide_on_fullscreen;
+        }
+    }
+
     /// .windy paketini açar ve widgets_dir'e kurar
     pub fn install_package(&self, package_path: &Path) -> Result<String> {
         let file = std::fs::File::open(package_path)?;
@@ -241,10 +259,11 @@ impl WidgetManager {
 
     /// Tüm widget state'lerini kaydet (uygulama kapanırken)
     pub fn save_all_states(&self) {
+        let _ = self.db.disable_all_widgets();
         let running = self.running.lock().unwrap();
-        for (id, w) in running.iter() {
+        for (_, w) in running.iter() {
             let state = WidgetState {
-                id: id.clone(),
+                id: w.path.clone(),
                 widget_path: w.path.clone(),
                 enabled: w.enabled,
                 x: w.x,
@@ -253,7 +272,7 @@ impl WidgetManager {
                 height: w.height,
             };
             if let Err(e) = self.db.save_widget_state(&state) {
-                error!("Failed to save widget state {}: {}", id, e);
+                error!("Failed to save widget state {}: {}", w.path, e);
             }
         }
     }

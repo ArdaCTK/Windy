@@ -1,18 +1,6 @@
-/**
- * Windy Marketplace — GitHub Registry
- * Widget listesi GitHub raw URL'den çekilir.
- * Supabase gerektirmez, tamamen ücretsiz.
- *
- * Registry repo: https://github.com/YOUR_USERNAME/windy-hub
- * Ayarlamak için REGISTRY_URL sabitini güncelleyin.
- */
-
-import { installWidgetPackage } from './tauri';
+import { downloadAndInstallWidget, listInstalledWidgets, listMarketplaceMetrics, rateWidget } from './tauri';
 import { refreshWidgets } from '../stores/widgets';
 
-// ─── Ayarlanacak tek değer ────────────────────────────────────────────────
-// GitHub reponuzu oluşturduktan sonra aşağıdaki URL'yi güncelleyin:
-// "https://raw.githubusercontent.com/YOUR_USERNAME/windy-hub/main/registry.json"
 export const REGISTRY_URL =
   'https://raw.githubusercontent.com/ArdaCTK/WindyHub/main/registry.json';
 
@@ -31,6 +19,7 @@ export interface HubWidget {
   rating: number;
   rating_count: number;
   windy_version_min?: string;
+  installed?: boolean;
 }
 
 interface RegistryData {
@@ -39,68 +28,9 @@ interface RegistryData {
   widgets: HubWidget[];
 }
 
-// ─── Offline fallback ─────────────────────────────────────────────────────
-const FALLBACK: HubWidget[] = [
-  {
-    id: 'catppuccin-clock', name: 'Catppuccin Clock', slug: 'catppuccin-clock',
-    author: 'windy-team', description: 'Analog + dijital saat, Catppuccin Mocha.',
-    version: '1.0.0', tags: ['clock', 'catppuccin', 'official'], category: 'clock',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-system', name: 'Catppuccin System', slug: 'catppuccin-system',
-    author: 'windy-team', description: 'CPU, RAM, Disk, Ağ monitörü — Catppuccin.',
-    version: '1.0.0', tags: ['system', 'cpu', 'ram', 'catppuccin', 'official'], category: 'system',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-lyrics', name: 'Catppuccin Lyrics', slug: 'catppuccin-lyrics',
-    author: 'windy-team', description: 'LRCLib API ile senkronize şarkı sözleri.',
-    version: '1.0.0', tags: ['lyrics', 'media', 'catppuccin', 'pro', 'official'], category: 'media',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-media', name: 'Catppuccin Media', slug: 'catppuccin-media',
-    author: 'windy-team', description: 'Now Playing — albüm kapağı, kontroller.',
-    version: '1.0.0', tags: ['media', 'music', 'catppuccin', 'official'], category: 'media',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-weather', name: 'Catppuccin Weather Pro', slug: 'catppuccin-weather',
-    author: 'windy-team', description: '7 günlük tahmin grafiği — Open-Meteo.',
-    version: '1.0.0', tags: ['weather', 'chart', 'catppuccin', 'pro', 'official'], category: 'weather',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-pomodoro', name: 'Catppuccin Pomodoro', slug: 'catppuccin-pomodoro',
-    author: 'windy-team', description: 'Pomodoro — istatistikler, bildirim, streak.',
-    version: '1.0.0', tags: ['pomodoro', 'productivity', 'catppuccin', 'official'], category: 'productivity',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-visualizer', name: 'Catppuccin Visualizer', slug: 'catppuccin-visualizer',
-    author: 'windy-team', description: 'Web Audio API ses görselleştirici.',
-    version: '1.0.0', tags: ['visualizer', 'audio', 'catppuccin', 'pro', 'official'], category: 'custom',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-todo', name: 'Catppuccin Todo', slug: 'catppuccin-todo',
-    author: 'windy-team', description: 'Yapılacaklar — öncelik, filtre, kalıcı.',
-    version: '1.0.0', tags: ['todo', 'productivity', 'catppuccin', 'official'], category: 'productivity',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-  {
-    id: 'catppuccin-launcher', name: 'Catppuccin Launcher', slug: 'catppuccin-launcher',
-    author: 'windy-team', description: 'App + site kısayolları, sürükle-bırak.',
-    version: '1.0.0', tags: ['launcher', 'apps', 'catppuccin', 'official'], category: 'custom',
-    preview_url: '', download_url: '', download_count: 0, rating: 5, rating_count: 1
-  },
-];
-
-// ─── Cache ────────────────────────────────────────────────────────────────
 let _cache: HubWidget[] | null = null;
 let _cacheTime = 0;
-const CACHE_MS = 10 * 60 * 1000; // 10 dakika
+const CACHE_MS = 5 * 60 * 1000;
 
 export async function fetchWidgets(force = false): Promise<{ widgets: HubWidget[]; online: boolean }> {
   const now = Date.now();
@@ -109,39 +39,66 @@ export async function fetchWidgets(force = false): Promise<{ widgets: HubWidget[
   }
 
   try {
-    const res = await fetch(REGISTRY_URL, {
-      signal: AbortSignal.timeout(6000),
-      cache: 'no-cache',
-    });
+    const [res, metrics, installed] = await Promise.all([
+      fetch(REGISTRY_URL, {
+        signal: AbortSignal.timeout(6000),
+        cache: 'no-cache',
+      }),
+      listMarketplaceMetrics(),
+      listInstalledWidgets(),
+    ]);
+
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
     const data: RegistryData = await res.json();
-    _cache = data.widgets;
+    const metricMap = new Map(metrics.map((m) => [m.widget_id, m]));
+    const installedIds = new Set<string>();
+    for (const w of installed) {
+      const id = w.path.replace(/\\/g, '/').split('/').pop() || '';
+      if (id) installedIds.add(id);
+    }
+
+    const merged = data.widgets.map((w) => {
+      const m = metricMap.get(w.id);
+      const ratingCount = m ? Number(m.rating_count) : w.rating_count;
+      const rating = m && m.rating_count > 0 ? Number(m.rating_total) / Number(m.rating_count) : w.rating;
+      return {
+        ...w,
+        download_count: m ? Number(m.download_count) : w.download_count,
+        rating,
+        rating_count: ratingCount,
+        installed: installedIds.has(w.id),
+      };
+    });
+
+    _cache = merged;
     _cacheTime = now;
-    return { widgets: data.widgets, online: true };
+    return { widgets: merged, online: true };
   } catch {
-    _cache = FALLBACK;
+    _cache = [];
     _cacheTime = now;
-    return { widgets: FALLBACK, online: false };
+    return { widgets: [], online: false };
   }
 }
 
-// ─── Download + Install ───────────────────────────────────────────────────
 export async function downloadAndInstall(
   widget: HubWidget,
   onProgress?: (pct: number) => void
 ): Promise<void> {
   if (!widget.download_url) {
-    // Demo / offline widget — simüle et
-    for (let i = 0; i <= 100; i += 25) {
-      onProgress?.(i);
-      await new Promise(r => setTimeout(r, 100));
-    }
-    return;
+    throw new Error('Widget download URL missing');
   }
 
   onProgress?.(10);
-  const { downloadAndInstallWidget } = await import('./tauri');
   await downloadAndInstallWidget(widget.download_url, widget.id);
   onProgress?.(100);
   await refreshWidgets();
+}
+
+export async function submitWidgetRating(widgetId: string, rating: number) {
+  if (rating < 1 || rating > 5) {
+    throw new Error('Rating must be between 1 and 5');
+  }
+  await rateWidget(widgetId, Math.round(rating));
+  _cache = null;
 }

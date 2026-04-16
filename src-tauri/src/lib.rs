@@ -14,6 +14,7 @@ use tauri::{
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager,
 };
+use std::collections::HashSet;
 use tracing::info;
 
 pub struct AppState {
@@ -56,6 +57,12 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.show();
+                let _ = main.set_focus();
+            }
+        }))
         .setup(|app| {
             let data_dir = app.path().app_data_dir().expect("App data dir not found");
             info!("Data dir: {:?}", data_dir);
@@ -76,12 +83,18 @@ pub fn run() {
                 let h = app.handle().clone();
                 system::start_fullscreen_watcher(move |fs| {
                     let _ = h.emit("windy://fullscreen", fs);
-                    // Widget pencerelerini native olarak gizle/göster
-                    let windows = h.webview_windows();
-                    for (label, win) in &windows {
-                        if label.starts_with("widget_") {
-                            if fs { let _ = win.hide(); }
-                            else   { let _ = win.show(); }
+                    if let Some(state) = h.try_state::<AppState>() {
+                        let running = state.widget_manager.list_running();
+                        let windows = h.webview_windows();
+                        for w in running {
+                            if !w.hide_on_fullscreen {
+                                continue;
+                            }
+                            let label = format!("widget_{}", &w.id.replace('-', "")[..12]);
+                            if let Some(win) = windows.get(&label) {
+                                if fs { let _ = win.hide(); }
+                                else   { let _ = win.show(); }
+                            }
                         }
                     }
                 });
@@ -117,12 +130,16 @@ pub fn run() {
             commands::close_widget,
             commands::update_widget_position,
             commands::update_widget_size,
+            commands::update_widget_window_prefs,
             commands::hide_widget,
             commands::show_widget,
             commands::set_click_through,
             commands::install_widget_package,
             commands::download_and_install_widget,
+            commands::list_marketplace_metrics,
+            commands::rate_widget,
             commands::uninstall_widget,
+            commands::reload_widget_by_path,
             commands::get_widget_config,
             commands::open_widget_folder,
             // Data
@@ -202,12 +219,13 @@ pub fn run() {
                             if expected == label {
                                 // Sadece DB'ye yaz — running map'i update_widget_position komutu günceller
                                 let _ = state.db.save_widget_state(&crate::core::WidgetState {
-                                    id: w.id,
+                                    id: w.path.clone(),
                                     widget_path: w.path,
                                     enabled: true,
                                     x: pos.x, y: pos.y,
                                     width: w.width, height: w.height,
                                 });
+                                state.widget_manager.update_running_position(&w.id, pos.x, pos.y);
                                 break;
                             }
                         }
@@ -258,9 +276,10 @@ fn restore_widgets(app: AppHandle, db: Arc<SettingsDb>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         let states = db.get_widget_states().unwrap_or_default();
-        for s in states.iter().filter(|s| s.enabled) {
+        let mut seen = HashSet::new();
+        for s in states.iter().filter(|s| s.enabled && seen.insert(s.widget_path.clone())) {
             let _ = app.emit("windy://restore-widget",
-                serde_json::json!({ "widget_path": s.widget_path, "x": s.x, "y": s.y }));
+                serde_json::json!({ "widget_path": s.widget_path, "x": s.x, "y": s.y, "width": s.width, "height": s.height }));
         }
     });
 }

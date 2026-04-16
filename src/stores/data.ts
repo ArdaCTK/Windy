@@ -71,6 +71,10 @@ function scheduleFlush(snap: SystemSnapshot) {
 let _unlisten: (() => void) | null = null;
 
 export async function startDataStream() {
+  if (_unlisten) {
+    _unlisten();
+    _unlisten = null;
+  }
   try {
     const snap = await getSystemSnapshot();
     flushToStores(snap);

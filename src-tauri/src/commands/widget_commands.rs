@@ -1,3 +1,4 @@
+use crate::core::MarketplaceMetric;
 use crate::widget::{InstalledWidget, RunningWidget, WidgetConfig, WidgetManager};
 use crate::system::apply_desktop_style;
 use crate::AppState;
@@ -51,6 +52,15 @@ pub async fn launch_widget(
     let instance_id  = Uuid::new_v4().to_string();
     let window_label = format!("widget_{}", &instance_id.replace('-', "")[..12]);
     let win_cfg      = &config.window;
+    let persisted = state
+        .db
+        .get_widget_state_by_path(&widget_path)
+        .map_err(|e| e.to_string())?;
+
+    let saved_x = persisted.as_ref().map(|s| s.x).unwrap_or(win_cfg.x);
+    let saved_y = persisted.as_ref().map(|s| s.y).unwrap_or(win_cfg.y);
+    let saved_w = persisted.as_ref().map(|s| s.width).unwrap_or(win_cfg.width);
+    let saved_h = persisted.as_ref().map(|s| s.height).unwrap_or(win_cfg.height);
 
     // HTML'i global store'a kaydet — custom protocol buradan okuyacak
     WIDGET_HTML_STORE.lock().unwrap()
@@ -60,7 +70,24 @@ pub async fn launch_widget(
     let url_str = format!("windy-widget://localhost/{}", window_label);
     let url: url::Url = url_str.parse().map_err(|e: url::ParseError| e.to_string())?;
 
-    let api_js  = build_windy_api_js(&instance_id, win_cfg.hide_on_fullscreen, &config.widget.name);
+    let pref_json = state
+        .db
+        .widget_storage_get(&widget_path, "__window_prefs")
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let transparency = pref_json
+        .as_ref()
+        .and_then(|p| p.get("transparency"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(win_cfg.transparency);
+    let hide_on_fullscreen = pref_json
+        .as_ref()
+        .and_then(|p| p.get("hide_on_fullscreen"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(win_cfg.hide_on_fullscreen);
+
+    let api_js  = build_windy_api_js(&instance_id, hide_on_fullscreen, &config.widget.name);
     let drag_js = build_drag_js(&instance_id, &widget_path);
 
     let window = WebviewWindowBuilder::new(
@@ -69,9 +96,9 @@ pub async fn launch_widget(
         WebviewUrl::CustomProtocol(url),
     )
     .title(format!("Windy: {}", config.widget.name))
-    .inner_size(win_cfg.width as f64, win_cfg.height as f64)
-    .position(win_cfg.x as f64, win_cfg.y as f64)
-    .transparent(win_cfg.transparency)
+    .inner_size(saved_w as f64, saved_h as f64)
+    .position(saved_x as f64, saved_y as f64)
+    .transparent(transparency)
     .decorations(false)
     .skip_taskbar(true)     // Görev çubuğundan gizle
     .always_on_top(win_cfg.always_on_top)
@@ -97,13 +124,24 @@ pub async fn launch_widget(
         version:     config.widget.version,
         author:      config.widget.author,
         enabled:     true,
-        x:           win_cfg.x,
-        y:           win_cfg.y,
-        width:       win_cfg.width,
-        height:      win_cfg.height,
+        x:           saved_x,
+        y:           saved_y,
+        width:       saved_w,
+        height:      saved_h,
         is_pro_mode: is_pro,
+        transparency,
+        hide_on_fullscreen,
     };
 
+    let _ = state.db.save_widget_state(&crate::core::WidgetState {
+        id: running.path.clone(),
+        widget_path: running.path.clone(),
+        enabled: true,
+        x: running.x,
+        y: running.y,
+        width: running.width,
+        height: running.height,
+    });
     state.widget_manager.register_running(running);
     info!("Launched widget: {} ({})", config.widget.name, instance_id);
     Ok(instance_id)
@@ -117,6 +155,26 @@ pub async fn close_widget(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if let Some(run) = state.widget_manager.get_running(&instance_id) {
+        let mut x = run.x;
+        let mut y = run.y;
+        if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
+            if let Ok(pos) = w.outer_position() {
+                x = pos.x;
+                y = pos.y;
+            }
+        }
+        let _ = state.db.save_widget_state(&crate::core::WidgetState {
+            id: run.path.clone(),
+            widget_path: run.path.clone(),
+            enabled: false,
+            x,
+            y,
+            width: run.width,
+            height: run.height,
+        });
+    }
+
     let label = wlabel(&instance_id);
     if let Some(w) = app.get_webview_window(&label) {
         w.close().map_err(|e| e.to_string())?;
@@ -142,7 +200,7 @@ pub async fn update_widget_position(
     state.widget_manager.update_running_position(&instance_id, x, y);
     if let Some(run) = state.widget_manager.get_running(&instance_id) {
         let _ = state.db.save_widget_state(&crate::core::WidgetState {
-            id: instance_id, widget_path: run.path,
+            id: run.path.clone(), widget_path: run.path,
             enabled: true, x, y, width: run.width, height: run.height,
         });
         use tauri::Emitter;
@@ -153,11 +211,48 @@ pub async fn update_widget_position(
 
 #[tauri::command]
 pub async fn update_widget_size(
-    instance_id: String, width: u32, height: u32, app: AppHandle,
+    instance_id: String, width: u32, height: u32, app: AppHandle, state: State<'_, AppState>,
 ) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
         w.set_size(tauri::PhysicalSize::new(width, height))
             .map_err(|e| e.to_string())?;
+    }
+    state.widget_manager.update_running_size(&instance_id, width, height);
+    if let Some(run) = state.widget_manager.get_running(&instance_id) {
+        let _ = state.db.save_widget_state(&crate::core::WidgetState {
+            id: run.path.clone(),
+            widget_path: run.path,
+            enabled: true,
+            x: run.x,
+            y: run.y,
+            width,
+            height,
+        });
+        use tauri::Emitter;
+        let _ = app.emit("windy://widgets-updated", ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_widget_window_prefs(
+    instance_id: String,
+    transparency: bool,
+    hide_on_fullscreen: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if let Some(run) = state.widget_manager.get_running(&instance_id) {
+        let payload = serde_json::json!({
+            "transparency": transparency,
+            "hide_on_fullscreen": hide_on_fullscreen
+        });
+        state
+            .db
+            .widget_storage_set(&run.path, "__window_prefs", &payload.to_string())
+            .map_err(|e| e.to_string())?;
+        state
+            .widget_manager
+            .update_running_window_prefs(&instance_id, transparency, hide_on_fullscreen);
     }
     Ok(())
 }
@@ -217,7 +312,10 @@ pub async fn download_and_install_widget(
     let mut archive = zip::ZipArchive::new(cursor)
         .map_err(|e| format!("Zip okuma hatası: {}", e))?;
 
-    // widget_id parametresini kullan (zip yapısına güvenme)
+    // widget_id path-traversal güvenliği
+    if !widget_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Invalid widget_id".to_string());
+    }
     let widget_dir_name = widget_id.clone();
 
     let widgets_dir = state.widget_manager.widgets_dir();
@@ -269,7 +367,49 @@ pub async fn download_and_install_widget(
         let _ = std::fs::remove_file(&temp_path);
     }
 
+    let _ = state.db.increment_widget_download(&widget_id);
     Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn list_marketplace_metrics(
+    state: State<'_, AppState>,
+) -> Result<Vec<MarketplaceMetric>, String> {
+    state.db.list_marketplace_metrics().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn rate_widget(
+    widget_id: String,
+    rating: u8,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if !(1..=5).contains(&rating) {
+        return Err("Rating must be between 1 and 5".to_string());
+    }
+    state
+        .db
+        .add_widget_rating(&widget_id, rating)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn reload_widget_by_path(
+    widget_path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let running = state.widget_manager.list_running();
+    if let Some(run) = running.iter().find(|w| w.path == widget_path) {
+        if let Some(w) = app.get_webview_window(&wlabel(&run.id)) {
+            let _ = w.close();
+        }
+        WIDGET_HTML_STORE.lock().unwrap().remove(&wlabel(&run.id));
+        state.widget_manager.unregister_running(&run.id);
+    }
+
+    let _ = launch_widget(widget_path, app, state).await?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -307,29 +447,7 @@ pub async fn widget_log(
 pub async fn show_context_menu(
     instance_id: String, locked: bool, app: AppHandle,
 ) -> Result<(), String> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-    let wlabel = wlabel(&instance_id);
-    let window = app.get_webview_window(&wlabel).ok_or("No window")?;
-    
-    let lock_text = if locked { "🔓 Unlock" } else { "🔒 Lock Position" };
-    let id_lock   = format!("wmenu_{}_lock", instance_id);
-    let id_reload = format!("wmenu_{}_reload", instance_id);
-    let id_folder = format!("wmenu_{}_folder", instance_id);
-    let id_close  = format!("wmenu_{}_close", instance_id);
-
-    let item_lock   = MenuItem::with_id(&app, id_lock,   lock_text,       true, None::<&str>).unwrap();
-    let item_reload = MenuItem::with_id(&app, id_reload, "↺  Reload",     true, None::<&str>).unwrap();
-    let item_folder = MenuItem::with_id(&app, id_folder, "⊡  Open Folder", true, None::<&str>).unwrap();
-    let item_close  = MenuItem::with_id(&app, id_close,  "✕  Close Widget", true, None::<&str>).unwrap();
-    let sep1        = PredefinedMenuItem::separator(&app).unwrap();
-    let sep2        = PredefinedMenuItem::separator(&app).unwrap();
-    
-    let menu = Menu::with_items(&app, &[
-        &item_lock, &sep1, &item_reload, &item_folder, &sep2, &item_close
-    ]).unwrap();
-
-    // Popup blocking
-    window.popup_menu(&menu).unwrap_or(());
+    let _ = (instance_id, locked, app);
     Ok(())
 }
 
@@ -648,39 +766,12 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
     _inv('update_widget_position', { instanceId: IID, x: nx, y: ny });
   }
 
-  // ─── Native Context Menu logic ──────────────────────────────────────────
+  // ─── Disable webview context menu ───────────────────────────────────────
   document.addEventListener('contextmenu', function(e) {
     e.preventDefault();
     e.stopImmediatePropagation();
-    
-    // Create an invisible overlay to capture the menu response via event listener
-    // Actually, handling the menu actions needs an event listener on the rust side.
-    // Let's just invoke the native menu and let the Rust side emit back the selection
-    _inv('show_context_menu', { instanceId: IID, locked: locked });
-    
     return false;
   }, true);
-
-  // Dinle
-  window.__windy_menu_sub = _inv('plugin:event|listen', { event: 'windy://menu-action', target: { kind: 'Any' }, handler: window.__TAURI_INTERNALS__.transformCallback(function(e) {
-    if (e.payload && e.payload.instance_id === IID) {
-      var act = e.payload.action;
-      if (act === 'lock') {
-        locked = !locked;
-        document.body.style.cursor = locked ? 'default' : '';
-        if (window.__windy__ && window.__windy__.settings) {
-          window.__windy__.settings.save('__drag_lock', locked);
-        }
-      } else if (act === 'reload') {
-        location.reload();
-      } else if (act === 'close') {
-        _inv('close_widget', { instanceId: IID });
-      } else if (act === 'folder') {
-        var wp = window.__WIDGET_PATH__ || '';
-        if (wp) _inv('open_path', { path: wp });
-      }
-    }
-  })});
 
 })();
 "#);
