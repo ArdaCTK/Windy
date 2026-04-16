@@ -83,6 +83,13 @@ impl WidgetManager {
         Ok(config)
     }
 
+    fn normalize_path(path: &Path) -> String {
+        if let Ok(abs) = std::fs::canonicalize(path) {
+            return abs.to_string_lossy().to_string().replace('\\', "/").to_lowercase();
+        }
+        path.to_string_lossy().to_string().replace('\\', "/").to_lowercase()
+    }
+
     /// Advanced Mode mu yoksa simple mode mu? index.html varlığına göre karar verilir
     pub fn is_pro_mode(widget_path: &Path) -> bool {
         widget_path.join("index.html").exists()
@@ -118,7 +125,7 @@ impl WidgetManager {
 
             match Self::load_config(&path) {
                 Ok(config) => {
-                    let path_str = path.to_string_lossy().to_string();
+                    let path_str = Self::normalize_path(&path);
                     let preview = if !config.widget.preview.is_empty() {
                         let p = path.join(&config.widget.preview);
                         if p.exists() {
@@ -241,7 +248,7 @@ impl WidgetManager {
         }
 
         info!("Installed widget package to {:?}", dest);
-        Ok(dest.to_string_lossy().to_string())
+        Ok(Self::normalize_path(&dest))
     }
 
     /// Widget'ı siler

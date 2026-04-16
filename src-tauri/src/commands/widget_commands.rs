@@ -4,7 +4,7 @@ use crate::system::apply_desktop_style;
 use crate::AppState;
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tracing::info;
@@ -38,6 +38,7 @@ pub async fn launch_widget(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
+    let widget_path = normalize_widget_path(&widget_path);
     // Check if widget is already running
     let running = state.widget_manager.list_running();
     if let Some(existing) = running.iter().find(|w| w.path == widget_path) {
@@ -96,8 +97,8 @@ pub async fn launch_widget(
         WebviewUrl::CustomProtocol(url),
     )
     .title(format!("Windy: {}", config.widget.name))
-    .inner_size(saved_w as f64, saved_h as f64)
-    .position(saved_x as f64, saved_y as f64)
+    .inner_size(win_cfg.width as f64, win_cfg.height as f64)
+    .position(win_cfg.x as f64, win_cfg.y as f64)
     .transparent(transparency)
     .decorations(false)
     .skip_taskbar(true)     // Görev çubuğundan gizle
@@ -116,6 +117,9 @@ pub async fn launch_widget(
             apply_desktop_style(hwnd.0 as isize);
         }
     }
+    // Kaydedilen fiziksel pozisyon/ebatları son kez uygula (DPI kaymasını engeller).
+    let _ = window.set_size(tauri::PhysicalSize::new(saved_w, saved_h));
+    let _ = window.set_position(tauri::PhysicalPosition::new(saved_x, saved_y));
 
     let running = RunningWidget {
         id:          instance_id.clone(),
@@ -399,6 +403,7 @@ pub async fn reload_widget_by_path(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let widget_path = normalize_widget_path(&widget_path);
     let running = state.widget_manager.list_running();
     if let Some(run) = running.iter().find(|w| w.path == widget_path) {
         if let Some(w) = app.get_webview_window(&wlabel(&run.id)) {
@@ -447,7 +452,27 @@ pub async fn widget_log(
 pub async fn show_context_menu(
     instance_id: String, locked: bool, app: AppHandle,
 ) -> Result<(), String> {
-    let _ = (instance_id, locked, app);
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let wlabel = wlabel(&instance_id);
+    let window = app.get_webview_window(&wlabel).ok_or("No window")?;
+
+    let lock_text = if locked { "Unlock Position" } else { "Lock Position" };
+    let id_lock   = format!("wmenu_{}_lock", instance_id);
+    let id_reload = format!("wmenu_{}_reload", instance_id);
+    let id_folder = format!("wmenu_{}_folder", instance_id);
+    let id_close  = format!("wmenu_{}_close", instance_id);
+
+    let item_lock   = MenuItem::with_id(&app, id_lock,   lock_text,          true, None::<&str>).unwrap();
+    let item_reload = MenuItem::with_id(&app, id_reload, "Reload",            true, None::<&str>).unwrap();
+    let item_folder = MenuItem::with_id(&app, id_folder, "Open Widget Folder",true, None::<&str>).unwrap();
+    let item_close  = MenuItem::with_id(&app, id_close,  "Close Widget",      true, None::<&str>).unwrap();
+    let sep1        = PredefinedMenuItem::separator(&app).unwrap();
+    let sep2        = PredefinedMenuItem::separator(&app).unwrap();
+
+    let menu = Menu::with_items(&app, &[
+        &item_lock, &sep1, &item_reload, &item_folder, &sep2, &item_close
+    ]).unwrap();
+    window.popup_menu(&menu).unwrap_or(());
     Ok(())
 }
 
@@ -455,6 +480,14 @@ pub async fn show_context_menu(
 
 fn wlabel(id: &str) -> String {
     format!("widget_{}", &id.replace('-', "")[..12])
+}
+
+fn normalize_widget_path(p: &str) -> String {
+    let pb = PathBuf::from(p);
+    if let Ok(abs) = std::fs::canonicalize(&pb) {
+        return abs.to_string_lossy().to_string().replace('\\', "/").to_lowercase();
+    }
+    Path::new(p).to_string_lossy().to_string().replace('\\', "/").to_lowercase()
 }
 
 // ─── Windy JS API Injection ───────────────────────────────────────────────
@@ -649,6 +682,7 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
     s.push_str(&format!("  window.__WIDGET_PATH__ = '{}';\n", widget_path.replace('\\', "\\\\").replace('\'', "\\'")));
     s.push_str(r#"
   var locked  = false;
+  var dragging = false;
   var SNAP    = 18;
   var SKIP    = ['BUTTON','A','INPUT','SELECT','TEXTAREA','LABEL'];
 
@@ -685,12 +719,15 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
 
     // Tauri native drag — tek invoke, OS halleder
     _inv('plugin:window|start_dragging');
+    dragging = true;
     document.body.style.cursor = 'grabbing';
     e.preventDefault();
   }, { capture: true });
 
   // Mouse bırakıldığında snap uygula + kaydet
   document.addEventListener('mouseup', function() {
+    if (!dragging) return;
+    dragging = false;
     document.body.style.cursor = '';
     // Kısa gecikme — OS drag bitsin, pencere yeni pozisyonuna oturmuş olsun
     setTimeout(function() {
@@ -766,12 +803,35 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
     _inv('update_widget_position', { instanceId: IID, x: nx, y: ny });
   }
 
-  // ─── Disable webview context menu ───────────────────────────────────────
+  // ─── Native Context Menu logic ──────────────────────────────────────────
   document.addEventListener('contextmenu', function(e) {
     e.preventDefault();
     e.stopImmediatePropagation();
+
+    _inv('show_context_menu', { instanceId: IID, locked: locked });
     return false;
   }, true);
+
+  // Dinle
+  window.__windy_menu_sub = _inv('plugin:event|listen', { event: 'windy://menu-action', target: { kind: 'Any' }, handler: window.__TAURI_INTERNALS__.transformCallback(function(e) {
+    if (e.payload && e.payload.instance_id === IID) {
+      var act = e.payload.action;
+      if (act === 'lock') {
+        locked = !locked;
+        document.body.style.cursor = locked ? 'default' : '';
+        if (window.__windy__ && window.__windy__.settings) {
+          window.__windy__.settings.save('__drag_lock', locked);
+        }
+      } else if (act === 'reload') {
+        location.reload();
+      } else if (act === 'close') {
+        _inv('close_widget', { instanceId: IID });
+      } else if (act === 'folder') {
+        var wp = window.__WIDGET_PATH__ || '';
+        if (wp) _inv('open_path', { path: wp });
+      }
+    }
+  })});
 
 })();
 "#);

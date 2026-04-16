@@ -25,16 +25,29 @@ impl HotReloader {
         std::thread::spawn(move || {
             let mut last_path: Option<PathBuf> = None;
             let mut last_time = std::time::Instant::now();
+            let started_at = std::time::Instant::now();
 
             for res in rx {
                 match res {
                     Ok(event) => {
+                        // Watcher ilk açıldığında oluşan başlangıç event fırtınasını yut.
+                        if started_at.elapsed() < Duration::from_secs(2) {
+                            continue;
+                        }
                         // Sadece modify / create eventleri
                         if !matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_)) {
                             continue;
                         }
                         // Debounce: aynı dosya 500ms içinde tekrar tetiklendiyse atla
                         if let Some(path) = event.paths.first() {
+                            let ext = path
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .map(|s| s.to_ascii_lowercase())
+                                .unwrap_or_default();
+                            if !matches!(ext.as_str(), "toml" | "html" | "css" | "js" | "json" | "png" | "jpg" | "jpeg" | "svg") {
+                                continue;
+                            }
                             let now = std::time::Instant::now();
                             if last_path.as_deref() == Some(path.as_path())
                                 && now.duration_since(last_time) < Duration::from_millis(500)

@@ -277,7 +277,13 @@ fn restore_widgets(app: AppHandle, db: Arc<SettingsDb>) {
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         let states = db.get_widget_states().unwrap_or_default();
         let mut seen = HashSet::new();
-        for s in states.iter().filter(|s| s.enabled && seen.insert(s.widget_path.clone())) {
+        for s in states.iter().filter(|s| {
+            if !s.enabled {
+                return false;
+            }
+            let key = s.widget_path.replace('\\', "/").to_lowercase();
+            seen.insert(key)
+        }) {
             let _ = app.emit("windy://restore-widget",
                 serde_json::json!({ "widget_path": s.widget_path, "x": s.x, "y": s.y, "width": s.width, "height": s.height }));
         }

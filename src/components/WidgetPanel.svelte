@@ -189,16 +189,34 @@
   <section class="sec">
     <div class="slbl">{t.opts}</div>
     <div class="opts">
-      <label class="opt"><input type="checkbox" bind:checked={hidden} onchange={async () => {
-        try {
-          if (hidden) await hideWidget(widget.id);
-          else await showWidget(widget.id);
-        } catch {
-          hidden = !hidden;
-        }
-      }}/><span>{t.hide}</span></label>
-      <label class="opt"><input type="checkbox" bind:checked={transparency} onchange={applyWindowPrefs}/><span>{t.transparency}</span></label>
-      <label class="opt"><input type="checkbox" bind:checked={hideOnFullscreen} onchange={applyWindowPrefs}/><span>{t.hideFs}</span></label>
+      <label class="opt-card">
+        <div class="opt-text"><span class="opt-title">{t.hide}</span></div>
+        <span class="switch">
+          <input type="checkbox" bind:checked={hidden} onchange={async () => {
+            try {
+              if (hidden) await hideWidget(widget.id);
+              else await showWidget(widget.id);
+            } catch {
+              hidden = !hidden;
+            }
+          }}/>
+          <span class="slider"></span>
+        </span>
+      </label>
+      <label class="opt-card">
+        <div class="opt-text"><span class="opt-title">{t.transparency}</span></div>
+        <span class="switch">
+          <input type="checkbox" bind:checked={transparency} onchange={applyWindowPrefs}/>
+          <span class="slider"></span>
+        </span>
+      </label>
+      <label class="opt-card">
+        <div class="opt-text"><span class="opt-title">{t.hideFs}</span></div>
+        <span class="switch">
+          <input type="checkbox" bind:checked={hideOnFullscreen} onchange={applyWindowPrefs}/>
+          <span class="slider"></span>
+        </span>
+      </label>
     </div>
   </section>
 
@@ -230,9 +248,27 @@
   .s9:hover{background:var(--accent-dim);color:var(--accent);border-color:var(--accent);}
   .s9.center{color:var(--accent);border-color:var(--accent-dim);}
   .mon-info{font-size:9px;color:var(--text-muted);font-family:var(--font-mono);}
-  .opts{display:flex;flex-direction:column;gap:5px;}
-  .opt{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);cursor:pointer;}
-  .opt input{accent-color:var(--accent);}
+  .opts{display:flex;flex-direction:column;gap:7px;}
+  .opt-card{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    border:1px solid var(--border);background:var(--bg-input);
+    border-radius:8px;padding:7px 9px;cursor:pointer;transition:all .12s;
+  }
+  .opt-card:hover{border-color:var(--border-focus);background:var(--bg-card-hover);}
+  .opt-text{display:flex;flex-direction:column;gap:1px;}
+  .opt-title{font-size:11px;color:var(--text-primary);}
+  .switch{position:relative;display:inline-block;width:34px;height:20px;flex-shrink:0;}
+  .switch input{opacity:0;width:0;height:0;}
+  .slider{
+    position:absolute;inset:0;border-radius:999px;background:#44465a;transition:.15s;
+    border:1px solid #5a5d74;
+  }
+  .slider:before{
+    content:\"\";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;
+    background:#cfd2ee;transition:.15s;
+  }
+  .switch input:checked + .slider{background:var(--accent-dim);border-color:var(--accent);}
+  .switch input:checked + .slider:before{transform:translateX(14px);background:var(--accent);}
   .btn-close-widget{padding:7px;border:1px solid var(--danger-dim);border-radius:6px;background:none;color:var(--danger);cursor:pointer;font-size:12px;width:100%;transition:all .12s;}
   .btn-close-widget:hover{background:var(--danger-dim);}
   .saving{position:absolute;top:8px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--accent);animation:blink 1s ease infinite;}
