@@ -59,8 +59,9 @@ pub async fn launch_widget(
 
     let saved_x = persisted.as_ref().map(|s| s.x).unwrap_or(win_cfg.x);
     let saved_y = persisted.as_ref().map(|s| s.y).unwrap_or(win_cfg.y);
-    let saved_w = persisted.as_ref().map(|s| s.width).unwrap_or(win_cfg.width);
-    let saved_h = persisted.as_ref().map(|s| s.height).unwrap_or(win_cfg.height);
+    // Size is sourced from widget.toml only.
+    let saved_w = win_cfg.width;
+    let saved_h = win_cfg.height;
 
     // HTML'i global store'a kaydet — custom protocol buradan okuyacak
     WIDGET_HTML_STORE.lock().unwrap()
@@ -409,13 +410,15 @@ pub async fn reload_widget_by_path(
 ) -> Result<(), String> {
     let widget_path = normalize_widget_path(&widget_path);
     let running = state.widget_manager.list_running();
-    if let Some(run) = running.iter().find(|w| w.path == widget_path) {
-        if let Some(w) = app.get_webview_window(&wlabel(&run.id)) {
-            let _ = w.close();
-        }
-        WIDGET_HTML_STORE.lock().unwrap().remove(&wlabel(&run.id));
-        state.widget_manager.unregister_running(&run.id);
+    let Some(run) = running.iter().find(|w| w.path == widget_path) else {
+        // Avoid auto-launching newly installed widgets from hot-reload events.
+        return Ok(());
+    };
+    if let Some(w) = app.get_webview_window(&wlabel(&run.id)) {
+        let _ = w.close();
     }
+    WIDGET_HTML_STORE.lock().unwrap().remove(&wlabel(&run.id));
+    state.widget_manager.unregister_running(&run.id);
 
     let _ = launch_widget(widget_path, app, state).await?;
     Ok(())
@@ -423,9 +426,30 @@ pub async fn reload_widget_by_path(
 
 #[tauri::command]
 pub async fn uninstall_widget(
-    widget_path: String, state: State<'_, AppState>,
+    widget_path: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
 ) -> Result<(), String> {
-    state.widget_manager.uninstall(&widget_path).map_err(|e| e.to_string())
+    let normalized = normalize_widget_path(&widget_path);
+
+    // If running, close the corresponding webview first so file deletion succeeds.
+    if let Some(run) = state
+        .widget_manager
+        .list_running()
+        .into_iter()
+        .find(|w| w.path == normalized)
+    {
+        if let Some(w) = app.get_webview_window(&wlabel(&run.id)) {
+            let _ = w.close();
+        }
+        WIDGET_HTML_STORE.lock().unwrap().remove(&wlabel(&run.id));
+        state.widget_manager.unregister_running(&run.id);
+    }
+
+    state
+        .widget_manager
+        .uninstall(&normalized)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -435,8 +459,20 @@ pub async fn get_widget_config(widget_path: String) -> Result<WidgetConfig, Stri
 
 #[tauri::command]
 pub async fn open_widget_folder(widget_path: String) -> Result<(), String> {
+    let requested = PathBuf::from(&widget_path);
+    let canonical = requested
+        .canonicalize()
+        .map_err(|e| format!("Invalid widget path: {}", e))?;
+    let dir = if canonical.is_dir() {
+        canonical
+    } else {
+        canonical
+            .parent()
+            .ok_or_else(|| "Widget path has no parent directory".to_string())?
+            .to_path_buf()
+    };
     #[cfg(target_os = "windows")]
-    std::process::Command::new("explorer").arg(&widget_path).spawn()
+    std::process::Command::new("explorer").arg(&dir).spawn()
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -833,7 +869,6 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
   document.addEventListener('contextmenu', function(e) {
     e.preventDefault();
     e.stopImmediatePropagation();
-
     _inv('show_context_menu', { instanceId: IID, locked: locked });
     return false;
   }, true);
@@ -854,7 +889,7 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
         _inv('close_widget', { instanceId: IID });
       } else if (act === 'folder') {
         var wp = window.__WIDGET_PATH__ || '';
-        if (wp) _inv('open_path', { path: wp });
+        if (wp) _inv('open_widget_folder', { widgetPath: wp });
       }
     }
   })});

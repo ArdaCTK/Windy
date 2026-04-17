@@ -14,6 +14,11 @@
     let unRestore: (() => void) | null = null;
     let unHotReload: (() => void) | null = null;
     let unWidgetsUpdated: (() => void) | null = null;
+    const preventWebviewContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    document.addEventListener("contextmenu", preventWebviewContextMenu);
 
     (async () => {
       await Promise.all([loadSettings(), refreshWidgets()]);
@@ -47,6 +52,7 @@
     })();
 
     return () => {
+      document.removeEventListener("contextmenu", preventWebviewContextMenu);
       unRestore?.();
       unHotReload?.();
       unWidgetsUpdated?.();

@@ -273,9 +273,15 @@ impl WidgetManager {
 
     /// Widget'ı siler
     pub fn uninstall(&self, widget_path: &str) -> Result<()> {
-        let path = PathBuf::from(widget_path);
-        if path.exists() && path.starts_with(&self.widgets_dir) {
-            std::fs::remove_dir_all(path)?;
+        let target = PathBuf::from(widget_path);
+        if !target.exists() {
+            return Ok(());
+        }
+
+        let target_norm = Self::normalize_path(&target);
+        let root_norm = Self::normalize_path(&self.widgets_dir);
+        if target_norm.starts_with(&root_norm) {
+            std::fs::remove_dir_all(&target)?;
         }
         Ok(())
     }

@@ -49,8 +49,8 @@
   const tc = (t: string) => tagColors[t] || '#666';
 
   const i18n = {
-    tr: { title: "Widgetlar", search: "Ara…", all: "Tümü", active: "Aktif", folder: "⊡ Klasör", emptyNoWidgets: "Henüz widget yok", emptyNoResults: "Sonuç bulunamadı", openFolder: "Klasörü Aç", statusActive: "Aktif", by: "by", stop: "■ Durdur", start: "▶ Başlat", hint: "Aktif bir widget seçin<br/>konum ve boyutunu ayarlayın", delTitle: "Widgetı Sil", delP: "Tüm dosyaları kalıcı olarak silinecek.", cancel: "İptal", del: "Sil" },
-    en: { title: "Widgets", search: "Search…", all: "All", active: "Active", folder: "⊡ Folder", emptyNoWidgets: "No widgets yet", emptyNoResults: "No results found", openFolder: "Open Folder", statusActive: "Active", by: "by", stop: "■ Stop", start: "▶ Start", hint: "Select an active widget<br/>to adjust its position and size", delTitle: "Delete Widget", delP: "All files will be permanently deleted.", cancel: "Cancel", del: "Delete" }
+    tr: { title: "Widgetlar", search: "Ara…", all: "Tümü", active: "Aktif", folder: "⊡ Klasör", emptyNoWidgets: "Henüz widget yok", emptyNoResults: "Sonuç bulunamadı", openFolder: "Klasörü Aç", statusActive: "Aktif", by: "by", stop: "■ Durdur", start: "▶ Başlat", hint: "Aktif bir widget seçin<br/>konumunu ayarlayın", delTitle: "Widgetı Sil", delP: "Tüm dosyaları kalıcı olarak silinecek.", cancel: "İptal", del: "Sil" },
+    en: { title: "Widgets", search: "Search…", all: "All", active: "Active", folder: "⊡ Folder", emptyNoWidgets: "No widgets yet", emptyNoResults: "No results found", openFolder: "Open Folder", statusActive: "Active", by: "by", stop: "■ Stop", start: "▶ Start", hint: "Select an active widget<br/>to adjust its position", delTitle: "Delete Widget", delP: "All files will be permanently deleted.", cancel: "Cancel", del: "Delete" }
   };
   const t = $derived(i18n[$settings.language === 'tr' ? 'tr' : 'en']);
 </script>
