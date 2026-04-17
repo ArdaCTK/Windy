@@ -1,6 +1,6 @@
-﻿<script lang="ts">
+<script lang="ts">
   import { onMount } from "svelte";
-  import { fetchWidgets, downloadAndInstall, submitWidgetRating } from "../../lib/marketplace";
+  import { fetchWidgets, downloadAndInstall } from "../../lib/marketplace";
   import type { HubWidget } from "../../lib/marketplace";
   import { settings } from "../../stores/settings";
 
@@ -9,9 +9,7 @@
   let online = $state(false);
   let search = $state("");
   let category = $state("all");
-  let sort = $state("popular");
   let progress = $state<Record<string, number>>({});
-  let ratingBusy = $state<Record<string, boolean>>({});
   let error = $state("");
   let reinstallTarget = $state<HubWidget | null>(null);
 
@@ -28,15 +26,12 @@
       offline: "Offline mod - cache gosteriliyor",
       refresh: "Yenile",
       searchPh: "Widget veya yazar ara...",
-      sortPop: "Populer",
-      sortBest: "En Iyi",
       noResults: "Sonuc bulunamadi",
       installed: "Installed",
       install: "Install",
       reinstallQ: "Bu widget zaten kurulu. Yeniden kurulsun mu?",
       yes: "Evet",
       no: "Vazgec",
-      rate: "Puan",
       pubTitle: "Widget yayinlamak ister misin?",
       pubDesc: "Windy Hub'a widget yukle, topluluga katki sagla",
       pubBtn: "Yayinla"
@@ -53,15 +48,12 @@
       offline: "Offline mode - showing cache",
       refresh: "Refresh",
       searchPh: "Search widgets or authors...",
-      sortPop: "Popular",
-      sortBest: "Top Rated",
       noResults: "No results found",
       installed: "Installed",
       install: "Install",
       reinstallQ: "This widget is already installed. Reinstall it?",
       yes: "Yes",
       no: "Cancel",
-      rate: "Rate",
       pubTitle: "Want to publish a widget?",
       pubDesc: "Upload widgets to Windy Hub and contribute to the community",
       pubBtn: "Publish"
@@ -103,15 +95,9 @@
         const mq = !q || w.name.toLowerCase().includes(q) || w.author.toLowerCase().includes(q) || w.tags.some((tg) => tg.includes(q));
         return mc && mq;
       })
-      .sort((a, b) => (sort === "popular" ? b.download_count - a.download_count : b.rating - a.rating))
+      .sort((a, b) => a.name.localeCompare(b.name))
   );
 
-  function stars(r: number) {
-    return "★".repeat(Math.round(r)) + "☆".repeat(5 - Math.round(r));
-  }
-  function fmt(n: number) {
-    return n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n);
-  }
 
   onMount(async () => {
     await refresh();
@@ -156,19 +142,6 @@
     await doInstall(w);
   }
 
-  async function rate(w: HubWidget, value: number) {
-    if (ratingBusy[w.id]) return;
-    ratingBusy = { ...ratingBusy, [w.id]: true };
-    try {
-      await submitWidgetRating(w.id, value);
-      await refresh();
-    } catch (e: any) {
-      error = e.message || String(e);
-    } finally {
-      const { [w.id]: _, ...rest } = ratingBusy;
-      ratingBusy = rest;
-    }
-  }
 
   function catCount(id: string) {
     return id === "all" ? widgets.length : widgets.filter((w) => w.category === id).length;
@@ -194,11 +167,6 @@
       <span>⌕</span>
       <input type="text" placeholder={t.searchPh} bind:value={search} class="sb-in" />
       {#if search}<button class="sb-clr" onclick={() => (search = "")}>✕</button>{/if}
-    </div>
-    <div class="sort-tabs">
-      {#each [["popular", t.sortPop], ["rating", t.sortBest]] as [v, l]}
-        <button class="s-btn" class:active={sort === v} onclick={() => (sort = v)}>{l}</button>
-      {/each}
     </div>
     <span class="rc">{filtered.length} widgets</span>
   </div>
@@ -230,21 +198,11 @@
             <div class="wcard">
               <div class="wcard-img">
                 {#if w.preview_url}<img src={w.preview_url} alt={w.name} />{:else}<div class="wcard-ph">{w.name[0]}</div>{/if}
-                <div class="wcard-dl">↓ {fmt(w.download_count)}</div>
               </div>
               <div class="wcard-bd">
-                <div class="wcard-top"><span class="wcard-name">{w.name}</span><span class="wcard-stars">{stars(w.rating)}</span></div>
+                <div class="wcard-top"><span class="wcard-name">{w.name}</span></div>
                 <div class="wcard-auth">by {w.author} · v{w.version}</div>
                 <div class="wcard-desc">{w.description}</div>
-                <div class="rating-row">
-                  <span class="rating-label">{t.rate}:</span>
-                  <div class="rate-btns">
-                    {#each [1, 2, 3, 4, 5] as rv}
-                      <button class="rate-btn" class:active={Math.round(w.rating) >= rv} disabled={!!ratingBusy[w.id]} onclick={() => rate(w, rv)}>★</button>
-                    {/each}
-                  </div>
-                  <span class="rating-count">({w.rating_count})</span>
-                </div>
                 <div class="tag-row">
                   {#each w.tags.slice(0, 3) as tg}
                     <span class="tag" style="color:{tc[tg] || '#666'};background:{tc[tg] || '#666'}1a;">{tg}</span>
@@ -320,20 +278,11 @@
   .wcard-img { height: 76px; background: var(--bg-surface); position: relative; overflow: hidden; }
   .wcard-img img { width: 100%; height: 100%; object-fit: cover; }
   .wcard-ph { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 28px; color: var(--text-muted); opacity: 0.2; font-weight: 700; }
-  .wcard-dl { position: absolute; bottom: 4px; right: 6px; font-size: 9px; color: #fff; background: #0007; padding: 1px 5px; border-radius: 20px; }
   .wcard-bd { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
   .wcard-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; }
   .wcard-name { font-size: 12px; font-weight: 600; color: var(--text-primary); flex: 1; }
-  .wcard-stars { font-size: 9px; color: #e0b852; letter-spacing: -1px; }
   .wcard-auth { font-size: 10px; color: var(--text-muted); }
   .wcard-desc { font-size: 10px; color: var(--text-secondary); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .rating-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
-  .rating-label { font-size: 10px; color: var(--text-muted); }
-  .rate-btns { display: flex; gap: 2px; }
-  .rate-btn { border: 1px solid var(--border); background: transparent; color: #8a8a99; font-size: 10px; width: 16px; height: 16px; border-radius: 4px; cursor: pointer; line-height: 1; }
-  .rate-btn.active { color: #e0b852; border-color: #e0b85255; }
-  .rate-btn:disabled { opacity: 0.5; cursor: default; }
-  .rating-count { font-size: 10px; color: var(--text-muted); margin-left: auto; }
   .tag-row { display: flex; flex-wrap: wrap; gap: 3px; }
   .tag { font-size: 9px; padding: 1px 5px; border-radius: 20px; font-weight: 500; }
   .wcard-ft { display: flex; gap: 5px; padding: 6px 10px; border-top: 1px solid var(--border-subtle); }

@@ -69,12 +69,6 @@ export interface MonitorInfo {
   name: string;
 }
 
-export interface MarketplaceMetric {
-  widget_id: string;
-  download_count: number;
-  rating_total: number;
-  rating_count: number;
-}
 
 // ─── Widget Commands ────────────────────────────────────────────────────────
 
@@ -115,11 +109,7 @@ export const installWidgetPackage = (packagePath: string) =>
 export const downloadAndInstallWidget = (downloadUrl: string, widgetId: string) =>
   invoke<string>('download_and_install_widget', { downloadUrl, widgetId });
 
-export const listMarketplaceMetrics = () =>
-  invoke<MarketplaceMetric[]>('list_marketplace_metrics');
 
-export const rateWidget = (widgetId: string, rating: number) =>
-  invoke<void>('rate_widget', { widgetId, rating });
 
 export const reloadWidgetByPath = (widgetPath: string) =>
   invoke<void>('reload_widget_by_path', { widgetPath });

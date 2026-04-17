@@ -1,5 +1,5 @@
 use anyhow::Result;
-use rusqlite::{Connection, params};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -38,13 +38,6 @@ pub struct WidgetState {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MarketplaceMetric {
-    pub widget_id: String,
-    pub download_count: u64,
-    pub rating_total: u64,
-    pub rating_count: u64,
-}
 
 pub struct SettingsDb {
     conn: Mutex<Connection>,
@@ -76,12 +69,7 @@ impl SettingsDb {
                 value     TEXT NOT NULL,
                 PRIMARY KEY (widget_id, key)
             );
-            CREATE TABLE IF NOT EXISTS marketplace_metrics (
-                widget_id      TEXT PRIMARY KEY,
-                download_count INTEGER NOT NULL DEFAULT 0,
-                rating_total   INTEGER NOT NULL DEFAULT 0,
-                rating_count   INTEGER NOT NULL DEFAULT 0
-            );",
+",
         )?;
 
         Ok(Self {
@@ -267,47 +255,6 @@ impl SettingsDb {
         conn.execute(
             "DELETE FROM widget_storage WHERE widget_id = ?1",
             params![widget_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn list_marketplace_metrics(&self) -> Result<Vec<MarketplaceMetric>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT widget_id, download_count, rating_total, rating_count
-             FROM marketplace_metrics",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(MarketplaceMetric {
-                widget_id: row.get(0)?,
-                download_count: row.get::<_, u64>(1)?,
-                rating_total: row.get::<_, u64>(2)?,
-                rating_count: row.get::<_, u64>(3)?,
-            })
-        })?;
-        Ok(rows.flatten().collect())
-    }
-
-    pub fn increment_widget_download(&self, widget_id: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO marketplace_metrics (widget_id, download_count, rating_total, rating_count)
-             VALUES (?1, 1, 0, 0)
-             ON CONFLICT(widget_id) DO UPDATE SET download_count = download_count + 1",
-            params![widget_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn add_widget_rating(&self, widget_id: &str, rating: u8) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO marketplace_metrics (widget_id, download_count, rating_total, rating_count)
-             VALUES (?1, 0, ?2, 1)
-             ON CONFLICT(widget_id) DO UPDATE SET
-               rating_total = rating_total + excluded.rating_total,
-               rating_count = rating_count + 1",
-            params![widget_id, rating as u64],
         )?;
         Ok(())
     }

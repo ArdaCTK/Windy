@@ -1,5 +1,7 @@
 use crate::AppState;
+use crate::widget::WidgetManager;
 use tauri::{Manager, State};
+use std::path::PathBuf;
 
 /// Anlık sistem snapshot'ı döner (widget JS API için)
 #[tauri::command]
@@ -48,6 +50,11 @@ pub async fn get_system_info(
 /// URL'yi varsayılan tarayıcıda aç
 #[tauri::command]
 pub async fn open_url(url: String) -> Result<(), String> {
+    let parsed = url::Url::parse(&url).map_err(|e| format!("Invalid URL: {}", e))?;
+    match parsed.scheme() {
+        "http" | "https" | "mailto" => {}
+        _ => return Err("Unsupported URL scheme.".to_string()),
+    }
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("cmd")
@@ -61,10 +68,14 @@ pub async fn open_url(url: String) -> Result<(), String> {
 /// Dosya/klasörü Explorer'da aç
 #[tauri::command]
 pub async fn open_path(path: String) -> Result<(), String> {
+    let requested = PathBuf::from(&path);
+    let canonical = requested
+        .canonicalize()
+        .map_err(|e| format!("Invalid path: {}", e))?;
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("explorer")
-            .arg(&path)
+            .arg(&canonical)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
@@ -76,16 +87,45 @@ pub async fn open_path(path: String) -> Result<(), String> {
 pub async fn exec_command(
     command: String,
     args: Vec<String>,
+    window: tauri::Window,
+    state: State<'_, AppState>,
 ) -> Result<String, String> {
     let allow = std::env::var("WINDY_ALLOW_EXEC").ok().as_deref() == Some("1");
     if !allow {
         return Err("Command execution is disabled by default (set WINDY_ALLOW_EXEC=1 to enable).".into());
     }
+    if !command.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '.' || c == '_' || c == '-' || c == '\\' || c == ':' || c == '/') {
+        return Err("Command contains unsupported characters.".into());
+    }
+
+    let caller_label = window.label().to_string();
+    if caller_label.starts_with("widget_") {
+        let running = state.widget_manager.list_running();
+        let caller = running
+            .into_iter()
+            .find(|w| wlabel_for_instance(&w.id) == caller_label)
+            .ok_or_else(|| "Unknown widget caller.".to_string())?;
+
+        let cfg = WidgetManager::load_config(std::path::Path::new(&caller.path))
+            .map_err(|e| format!("Widget config read failed: {}", e))?;
+        if !cfg.performance.allow_exec {
+            return Err("This widget is not allowed to execute shell commands (set [performance].allow_exec=true in widget.toml).".into());
+        }
+    } else if caller_label != "main" {
+        return Err("Unsupported caller window for command execution.".into());
+    }
+
     let output = std::process::Command::new(&command)
         .args(&args)
         .output()
         .map_err(|e| e.to_string())?;
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+fn wlabel_for_instance(id: &str) -> String {
+    let short = id.replace('-', "");
+    let take = short.len().min(12);
+    format!("widget_{}", &short[..take])
 }
 
 /// Windows toast bildirimi göster

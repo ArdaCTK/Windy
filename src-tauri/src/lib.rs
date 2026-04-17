@@ -136,8 +136,6 @@ pub fn run() {
             commands::set_click_through,
             commands::install_widget_package,
             commands::download_and_install_widget,
-            commands::list_marketplace_metrics,
-            commands::rate_widget,
             commands::uninstall_widget,
             commands::reload_widget_by_path,
             commands::get_widget_config,

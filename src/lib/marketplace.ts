@@ -1,4 +1,4 @@
-import { downloadAndInstallWidget, listInstalledWidgets, listMarketplaceMetrics, rateWidget } from './tauri';
+import { downloadAndInstallWidget, listInstalledWidgets } from './tauri';
 import { refreshWidgets } from '../stores/widgets';
 
 export const REGISTRY_URL =
@@ -15,9 +15,6 @@ export interface HubWidget {
   category: string;
   preview_url: string;
   download_url: string;
-  download_count: number;
-  rating: number;
-  rating_count: number;
   windy_version_min?: string;
   installed?: boolean;
 }
@@ -39,37 +36,27 @@ export async function fetchWidgets(force = false): Promise<{ widgets: HubWidget[
   }
 
   try {
-    const [res, metrics, installed] = await Promise.all([
+    const [res, installed] = await Promise.all([
       fetch(REGISTRY_URL, {
         signal: AbortSignal.timeout(6000),
         cache: 'no-cache',
       }),
-      listMarketplaceMetrics(),
       listInstalledWidgets(),
     ]);
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const data: RegistryData = await res.json();
-    const metricMap = new Map(metrics.map((m) => [m.widget_id, m]));
     const installedIds = new Set<string>();
     for (const w of installed) {
       const id = w.path.replace(/\\/g, '/').split('/').pop() || '';
       if (id) installedIds.add(id);
     }
 
-    const merged = data.widgets.map((w) => {
-      const m = metricMap.get(w.id);
-      const ratingCount = m ? Number(m.rating_count) : w.rating_count;
-      const rating = m && m.rating_count > 0 ? Number(m.rating_total) / Number(m.rating_count) : w.rating;
-      return {
-        ...w,
-        download_count: m ? Number(m.download_count) : w.download_count,
-        rating,
-        rating_count: ratingCount,
-        installed: installedIds.has(w.id),
-      };
-    });
+    const merged = data.widgets.map((w) => ({
+      ...w,
+      installed: installedIds.has(w.id),
+    }));
 
     _cache = merged;
     _cacheTime = now;
@@ -95,10 +82,3 @@ export async function downloadAndInstall(
   await refreshWidgets();
 }
 
-export async function submitWidgetRating(widgetId: string, rating: number) {
-  if (rating < 1 || rating > 5) {
-    throw new Error('Rating must be between 1 and 5');
-  }
-  await rateWidget(widgetId, Math.round(rating));
-  _cache = null;
-}

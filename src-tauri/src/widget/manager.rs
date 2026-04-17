@@ -233,7 +233,27 @@ impl WidgetManager {
         for i in 0..archive.len() {
             let mut file = archive.by_index(i)?;
             let out_path = match file.enclosed_name() {
-                Some(p) => dest.parent().unwrap().join(p),
+                Some(p) => {
+                    let path_str = p.to_string_lossy().to_string();
+                    let parts: Vec<&str> = path_str
+                        .split('/')
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if parts.is_empty() {
+                        continue;
+                    }
+                    // Packets may include a root folder; normalize extraction into widget destination.
+                    let relative = if parts.len() > 1 {
+                        PathBuf::from(parts[1..].join("/"))
+                    } else {
+                        PathBuf::from(parts[0])
+                    };
+                    let candidate = dest.join(relative);
+                    if !candidate.starts_with(&dest) {
+                        continue;
+                    }
+                    candidate
+                }
                 None => continue,
             };
             if file.is_dir() {

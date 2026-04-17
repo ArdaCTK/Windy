@@ -1,4 +1,3 @@
-use crate::core::MarketplaceMetric;
 use crate::widget::{InstalledWidget, RunningWidget, WidgetConfig, WidgetManager};
 use crate::system::apply_desktop_style;
 use crate::AppState;
@@ -301,100 +300,105 @@ pub async fn download_and_install_widget(
     download_url: String, widget_id: String, state: State<'_, AppState>,
 ) -> Result<String, String> {
     use std::io::Cursor;
+    const MAX_WIDGET_ARCHIVE_BYTES: u64 = 20 * 1024 * 1024;
 
-    // URL'den indir
+    validate_download_url(&download_url, &widget_id)?;
+
     let response = reqwest::get(&download_url)
         .await
-        .map_err(|e| format!("İndirme başarısız: {}", e))?;
+        .map_err(|e| format!("Download failed: {}", e))?;
 
-    let bytes = response.bytes()
-        .await
-        .map_err(|e| format!("İndirme hatası: {}", e))?;
-
-    // Bytes'tan doğrudan zip oku
-    let cursor = Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)
-        .map_err(|e| format!("Zip okuma hatası: {}", e))?;
-
-    // widget_id path-traversal güvenliği
-    if !widget_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("Invalid widget_id".to_string());
+    if !response.status().is_success() {
+        return Err(format!("Download failed: HTTP {}", response.status()));
     }
-    let widget_dir_name = widget_id.clone();
-
-    let widgets_dir = state.widget_manager.widgets_dir();
-    let dest = widgets_dir.join(&widget_dir_name);
-
-    // Eğer klasör zaten varsa sil (yeniden kurulum için)
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest)
-            .map_err(|e| format!("Eski widget silme hatası: {}", e))?;
-    }
-
-    std::fs::create_dir_all(&dest)
-        .map_err(|e| format!("Dizin oluşturma hatası: {}", e))?;
-
-    for i in 0..archive.len() {
-        let mut file = archive.by_index(i)
-            .map_err(|e| format!("Zip okuma hatası: {}", e))?;
-        let out_path = match file.enclosed_name() {
-            Some(p) => {
-                // Zip içindeki path'ten ilk klasör adını kaldır
-                let path_str = p.to_string_lossy();
-                let parts: Vec<&str> = path_str.split('/').collect();
-                if parts.len() > 1 {
-                    dest.join(parts[1..].join("/"))
-                } else {
-                    dest.join(p)
-                }
-            },
-            None => continue,
-        };
-        if file.is_dir() {
-            std::fs::create_dir_all(&out_path)
-                .map_err(|e| format!("Dizin oluşturma hatası: {}", e))?;
-        } else {
-            if let Some(parent) = out_path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("Dizin oluşturma hatası: {}", e))?;
-            }
-            let mut out = std::fs::File::create(&out_path)
-                .map_err(|e| format!("Dosya oluşturma hatası: {}", e))?;
-            std::io::copy(&mut file, &mut out)
-                .map_err(|e| format!("Dosya yazma hatası: {}", e))?;
+    if let Some(len) = response.content_length() {
+        if len > MAX_WIDGET_ARCHIVE_BYTES {
+            return Err(format!("Widget archive is too large ({} bytes).", len));
         }
     }
 
-    // Temp dosyasını temizle
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| format!("Download body read failed: {}", e))?;
+    if bytes.len() as u64 > MAX_WIDGET_ARCHIVE_BYTES {
+        return Err(format!("Widget archive is too large ({} bytes).", bytes.len()));
+    }
+
+    let cursor = Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor)
+        .map_err(|e| format!("Invalid zip archive: {}", e))?;
+
+    if !widget_id
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("Invalid widget_id".to_string());
+    }
+
+    let widgets_dir = state.widget_manager.widgets_dir();
+    let dest = widgets_dir.join(&widget_id);
+
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)
+            .map_err(|e| format!("Failed to delete previous widget: {}", e))?;
+    }
+
+    std::fs::create_dir_all(&dest)
+        .map_err(|e| format!("Failed to create destination directory: {}", e))?;
+
+    for i in 0..archive.len() {
+        let mut file = archive
+            .by_index(i)
+            .map_err(|e| format!("Zip read error: {}", e))?;
+
+        let out_path = match file.enclosed_name() {
+            Some(p) => {
+                let path_str = p.to_string_lossy();
+                let parts: Vec<&str> = path_str.split('/').filter(|s| !s.is_empty()).collect();
+                if parts.is_empty() {
+                    continue;
+                }
+                let relative = if parts.len() > 1 {
+                    std::path::PathBuf::from(parts[1..].join("/"))
+                } else {
+                    std::path::PathBuf::from(parts[0])
+                };
+                let candidate = dest.join(relative);
+                if !candidate.starts_with(&dest) {
+                    continue;
+                }
+                candidate
+            }
+            None => continue,
+        };
+
+        if file.is_dir() {
+            std::fs::create_dir_all(&out_path)
+                .map_err(|e| format!("Directory create failed: {}", e))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Directory create failed: {}", e))?;
+            }
+            let mut out = std::fs::File::create(&out_path)
+                .map_err(|e| format!("File create failed: {}", e))?;
+            std::io::copy(&mut file, &mut out)
+                .map_err(|e| format!("File write failed: {}", e))?;
+        }
+    }
+
+    if !dest.join("widget.toml").exists() {
+        let _ = std::fs::remove_dir_all(&dest);
+        return Err("Install failed: widget.toml missing in package.".to_string());
+    }
+
     let temp_path = widgets_dir.join(format!("temp_{}.windy", widget_id));
     if temp_path.exists() {
         let _ = std::fs::remove_file(&temp_path);
     }
 
-    let _ = state.db.increment_widget_download(&widget_id);
     Ok(dest.to_string_lossy().to_string())
-}
-
-#[tauri::command]
-pub async fn list_marketplace_metrics(
-    state: State<'_, AppState>,
-) -> Result<Vec<MarketplaceMetric>, String> {
-    state.db.list_marketplace_metrics().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn rate_widget(
-    widget_id: String,
-    rating: u8,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    if !(1..=5).contains(&rating) {
-        return Err("Rating must be between 1 and 5".to_string());
-    }
-    state
-        .db
-        .add_widget_rating(&widget_id, rating)
-        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -488,6 +492,28 @@ fn normalize_widget_path(p: &str) -> String {
         return abs.to_string_lossy().to_string().replace('\\', "/").to_lowercase();
     }
     Path::new(p).to_string_lossy().to_string().replace('\\', "/").to_lowercase()
+}
+
+fn validate_download_url(download_url: &str, widget_id: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(download_url).map_err(|e| format!("Invalid download URL: {}", e))?;
+    if parsed.scheme() != "https" {
+        return Err("Only HTTPS download URLs are allowed.".to_string());
+    }
+    let allow_untrusted = std::env::var("WINDY_ALLOW_UNTRUSTED_WIDGETS")
+        .ok()
+        .as_deref()
+        == Some("1");
+    if allow_untrusted {
+        return Ok(parsed);
+    }
+    if parsed.host_str().unwrap_or_default() != "raw.githubusercontent.com" {
+        return Err("Only raw.githubusercontent.com is allowed for widget downloads.".to_string());
+    }
+    let expected_path = format!("/ArdaCTK/WindyHub/main/widgets/{}/widget.zip", widget_id);
+    if parsed.path() != expected_path {
+        return Err("Download URL does not match widget id.".to_string());
+    }
+    Ok(parsed)
 }
 
 // ─── Windy JS API Injection ───────────────────────────────────────────────

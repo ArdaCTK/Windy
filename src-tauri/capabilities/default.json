@@ -3,8 +3,7 @@
   "identifier": "default",
   "description": "Windy default capability — tüm komutlar",
   "windows": [
-    "main",
-    "widget_*"
+    "main"
   ],
   "permissions": [
     "core:default",
@@ -32,12 +31,6 @@
     "core:app:default",
     "core:tray:default",
     "opener:default",
-    "fs:default",
-    "fs:allow-temp-write",
-    "fs:allow-temp-write-recursive",
-    "fs:allow-appdata-write",
-    "fs:allow-appdata-write-recursive",
-    "shell:default",
     "http:default"
   ]
 }
