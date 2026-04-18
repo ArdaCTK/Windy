@@ -50,7 +50,7 @@ pub async fn launch_widget(
     let is_pro  = WidgetManager::is_pro_mode(&path);
 
     let instance_id  = Uuid::new_v4().to_string();
-    let window_label = format!("widget_{}", &instance_id.replace('-', "")[..12]);
+    let window_label = wlabel(&instance_id);
     let win_cfg      = &config.window;
     let persisted = state
         .db
@@ -519,7 +519,9 @@ pub async fn show_context_menu(
 // ─── Yardımcılar ──────────────────────────────────────────────────────────
 
 fn wlabel(id: &str) -> String {
-    format!("widget_{}", &id.replace('-', "")[..12])
+    let short = id.replace('-', "");
+    let take = short.len().min(12);
+    format!("widget_{}", &short[..take])
 }
 
 fn normalize_widget_path(p: &str) -> String {

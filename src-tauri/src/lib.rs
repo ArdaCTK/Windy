@@ -17,6 +17,12 @@ use tauri::{
 use std::collections::HashSet;
 use tracing::info;
 
+fn wlabel(id: &str) -> String {
+    let short = id.replace('-', "");
+    let take = short.len().min(12);
+    format!("widget_{}", &short[..take])
+}
+
 pub struct AppState {
     pub db:             Arc<SettingsDb>,
     pub data_engine:    Arc<DataEngine>,
@@ -57,6 +63,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(main) = app.get_webview_window("main") {
                 let _ = main.show();
@@ -90,7 +97,7 @@ pub fn run() {
                             if !w.hide_on_fullscreen {
                                 continue;
                             }
-                            let label = format!("widget_{}", &w.id.replace('-', "")[..12]);
+                            let label = wlabel(&w.id);
                             if let Some(win) = windows.get(&label) {
                                 if fs { let _ = win.hide(); }
                                 else   { let _ = win.show(); }
@@ -213,7 +220,7 @@ pub fn run() {
                     if let Some(state) = window.app_handle().try_state::<AppState>() {
                         // Running widget'ı label'dan bul
                         for w in state.widget_manager.list_running() {
-                            let expected = format!("widget_{}", &w.id.replace('-', "")[..12]);
+                            let expected = wlabel(&w.id);
                             if expected == label {
                                 // Sadece DB'ye yaz — running map'i update_widget_position komutu günceller
                                 let _ = state.db.save_widget_state(&crate::core::WidgetState {
@@ -272,7 +279,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 fn restore_widgets(app: AppHandle, db: Arc<SettingsDb>) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         let states = db.get_widget_states().unwrap_or_default();
         let mut seen = HashSet::new();
         for s in states.iter().filter(|s| {

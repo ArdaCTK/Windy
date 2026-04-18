@@ -2,6 +2,7 @@ use crate::AppState;
 use crate::widget::WidgetManager;
 use tauri::{Manager, State};
 use std::path::PathBuf;
+use tauri_plugin_notification::NotificationExt;
 
 /// Anlık sistem snapshot'ı döner (widget JS API için)
 #[tauri::command]
@@ -59,6 +60,20 @@ pub async fn open_url(url: String) -> Result<(), String> {
     {
         std::process::Command::new("cmd")
             .args(["/c", "start", "", &url])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
@@ -130,8 +145,36 @@ fn wlabel_for_instance(id: &str) -> String {
 
 /// Windows toast bildirimi göster
 #[tauri::command]
-pub async fn show_notification(_title: String, _body: String) -> Result<(), String> {
-    // tauri-plugin-notification Faz 2'de entegre edilecek
+pub async fn show_notification(
+    title: String,
+    body: String,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    show_notification_impl(title, body, Some(app))
+}
+
+fn show_notification_impl(
+    title: String,
+    body: String,
+    app: Option<tauri::AppHandle>,
+) -> Result<(), String> {
+    let clean_title = title.trim();
+    let clean_body = body.trim();
+    if clean_title.is_empty() && clean_body.is_empty() {
+        return Ok(());
+    }
+    if let Some(app) = app {
+        let mut builder = app.notification().builder();
+        if !clean_title.is_empty() {
+            builder = builder.title(clean_title);
+        } else {
+            builder = builder.title("Windy");
+        }
+        if !clean_body.is_empty() {
+            builder = builder.body(clean_body);
+        }
+        builder.show().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -228,7 +271,7 @@ pub async fn ipc_send(
 ) -> Result<(), String> {
     use tauri::Emitter;
     // Hedef widget'ın pencere label'ını bul
-    let window_label = format!("widget_{}", &to.replace('-', "")[..12]);
+    let window_label = wlabel_for_instance(&to);
     let payload = serde_json::json!({
         "event": event,
         "data": serde_json::from_str::<serde_json::Value>(&data).unwrap_or(serde_json::Value::String(data)),
@@ -340,7 +383,7 @@ pub async fn get_widget_position(
     instance_id: String,
     app: tauri::AppHandle,
 ) -> Result<serde_json::Value, String> {
-    let label = format!("widget_{}", &instance_id.replace('-', "")[..12]);
+    let label = wlabel_for_instance(&instance_id);
     if let Some(w) = app.get_webview_window(&label) {
         let pos  = w.outer_position().map_err(|e: tauri::Error| e.to_string())?;
         let size = w.outer_size().map_err(|e: tauri::Error| e.to_string())?;

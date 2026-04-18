@@ -33,6 +33,14 @@
     await refreshWidgets();
   }
 
+  async function handleToggle(w: typeof $installedWidgets[0]) {
+    const wasEnabled = w.enabled;
+    await toggleWidget(w);
+    if (wasEnabled && selectedRun?.id === w.instance_id) {
+      selectedRun = null;
+    }
+  }
+
   function selectWidget(w: typeof $installedWidgets[0]) {
     if (w.instance_id) {
       const run = $runningWidgets.find(r => r.id === w.instance_id);
@@ -133,7 +141,7 @@
 
               <!-- Actions -->
               <div class="wcard-foot">
-                <button class="btn-toggle" class:on={w.enabled} onclick={(e)=>{e.stopPropagation();toggleWidget(w);}}>
+                <button class="btn-toggle" class:on={w.enabled} onclick={(e)=>{e.stopPropagation();handleToggle(w);}}>
                   {w.enabled ? t.stop : t.start}
                 </button>
                 <button class="btn-icon" onclick={(e)=>{e.stopPropagation();openWidgetFolder(w.path);}}>⊡</button>

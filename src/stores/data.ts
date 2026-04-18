@@ -1,4 +1,4 @@
-import { writable, derived, get } from 'svelte/store';
+import { writable } from 'svelte/store';
 import type { SystemSnapshot } from '../lib/tauri';
 import { getSystemSnapshot, onDataUpdate } from '../lib/tauri';
 
@@ -17,7 +17,6 @@ const defaultSnap: SystemSnapshot = {
 };
 
 // ─── Ana store — ham veri, bileşenler direkt buna subscribe etmez ──────────
-const _rawData = writable<SystemSnapshot>(defaultSnap);
 
 // ─── Bileşenler bu derived store'ları kullanır (throttled) ────────────────
 // Sistem istatistikleri: 1s'de bir render'a izin ver, RAF ile senkronize

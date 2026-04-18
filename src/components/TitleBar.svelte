@@ -48,13 +48,13 @@
 
   <!-- Window controls -->
   <div class="controls">
-    <button class="ctrl minimize" on:click={() => appWindow.minimize()} title="Küçült">
+    <button class="ctrl minimize" onclick={() => appWindow.minimize()} title="Küçült">
       <svg width="10" height="2" viewBox="0 0 10 2"><rect width="10" height="2" fill="currentColor"/></svg>
     </button>
-    <button class="ctrl maximize" on:click={toggleMaximize} title="Büyüt">
+    <button class="ctrl maximize" onclick={toggleMaximize} title="Büyüt">
       <svg width="10" height="10" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
     </button>
-    <button class="ctrl close" on:click={() => appWindow.hide()} title="Gizle">
+    <button class="ctrl close" onclick={() => appWindow.hide()} title="Gizle">
       <svg width="10" height="10" viewBox="0 0 10 10">
         <line x1="1" y1="1" x2="9" y2="9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
         <line x1="9" y1="1" x2="1" y2="9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>

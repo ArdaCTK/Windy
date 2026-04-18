@@ -8,7 +8,6 @@
     hideWidget,
     getWidgetPosition,
     updateWidgetWindowPrefs,
-    reloadWidgetByPath,
   } from "../lib/tauri";
   import { refreshWidgets } from "../stores/widgets";
   import { settings } from "../stores/settings";
@@ -185,7 +184,6 @@
     saving = true;
     try {
       await updateWidgetWindowPrefs(widget.id, transparency, hideOnFullscreen);
-      await reloadWidgetByPath(widget.path);
       await refreshWidgets();
     } finally {
       saving = false;
