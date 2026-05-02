@@ -9,12 +9,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:event:allow-emit",
-    "http:default",
     "opener:default",
-    "shell:default",
-    "shell:allow-open",
-    "fs:default",
-    "fs:allow-read-dir",
     "notification:default"
   ]
 }

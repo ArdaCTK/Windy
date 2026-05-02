@@ -15,11 +15,6 @@
     "core:window:allow-outer-size",
     "core:window:allow-scale-factor",
     "core:window:allow-set-ignore-cursor-events",
-    "http:default",
-    "shell:default",
-    "shell:allow-open",
-    "fs:default",
-    "fs:allow-read-dir",
     "notification:default"
   ]
 }

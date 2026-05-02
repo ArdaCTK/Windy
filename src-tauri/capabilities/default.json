@@ -31,11 +31,6 @@
     "core:app:default",
     "core:tray:default",
     "opener:default",
-    "http:default",
-    "shell:default",
-    "shell:allow-open",
-    "fs:default",
-    "fs:allow-read-dir",
     "notification:default"
   ]
 }
