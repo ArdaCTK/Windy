@@ -203,7 +203,7 @@ pub fn run() {
                 }
                 tauri::WindowEvent::Focused(focused) => {
                     // Widgets Disappearing on Desktop Click Fix
-                    if !focused && window.label().starts_with("widget_") {
+                    if !focused && window.label().starts_with("widget_") && !system::is_fullscreen_active() {
                         let win = window.clone();
                         // Delay slightly, then ensure widget is visible
                         tauri::async_runtime::spawn(async move {
@@ -284,6 +284,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 fn restore_widgets(app: AppHandle, db: Arc<SettingsDb>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        while system::is_fullscreen_active() {
+            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+        }
         let states = db.get_widget_states().unwrap_or_default();
         let mut seen = HashSet::new();
         for s in states.iter().filter(|s| {

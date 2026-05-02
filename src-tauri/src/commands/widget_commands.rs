@@ -37,6 +37,10 @@ pub async fn launch_widget(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
+    if crate::system::is_fullscreen_active() {
+        return Err("Desktop is not active; widget launch is paused while fullscreen content is active.".to_string());
+    }
+
     let widget_path = normalize_widget_path(&widget_path);
     // Check if widget is already running
     let running = state.widget_manager.list_running();
@@ -118,7 +122,7 @@ pub async fn launch_widget(
         }
     }
     // Kaydedilen fiziksel pozisyon/ebatları son kez uygula (DPI kaymasını engeller).
-    let _ = window.set_size(tauri::PhysicalSize::new(saved_w, saved_h));
+    let _ = window.set_size(tauri::LogicalSize::new(saved_w as f64, saved_h as f64));
     let _ = window.set_position(tauri::PhysicalPosition::new(saved_x, saved_y));
 
     let running = RunningWidget {
@@ -218,7 +222,7 @@ pub async fn update_widget_size(
     instance_id: String, width: u32, height: u32, app: AppHandle, state: State<'_, AppState>,
 ) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
-        w.set_size(tauri::PhysicalSize::new(width, height))
+        w.set_size(tauri::LogicalSize::new(width as f64, height as f64))
             .map_err(|e| e.to_string())?;
     }
     state.widget_manager.update_running_size(&instance_id, width, height);
@@ -725,6 +729,36 @@ fn build_windy_api_js(instance_id: &str, hide_on_fullscreen: bool, widget_name: 
     s.push_str("    console.error = function() { _ogErr.apply(console, arguments); _logToApp('error', arguments); };\n");
     s.push_str("    console.debug = function() { _ogDbg.apply(console, arguments); _logToApp('debug', arguments); };\n");
     s.push_str("\n");
+    s.push_str("    function _measureContent() {\n");
+    s.push_str("      var de = document.documentElement, b = document.body;\n");
+    s.push_str("      if (!de || !b) return null;\n");
+    s.push_str("      var br = b.getBoundingClientRect ? b.getBoundingClientRect() : { width: 0, height: 0 };\n");
+    s.push_str("      var w = Math.ceil(Math.max(de.scrollWidth, b.scrollWidth, de.offsetWidth, b.offsetWidth, br.width));\n");
+    s.push_str("      var h = Math.ceil(Math.max(de.scrollHeight, b.scrollHeight, de.offsetHeight, b.offsetHeight, br.height));\n");
+    s.push_str("      if (!Number.isFinite(w) || !Number.isFinite(h) || w < 32 || h < 32) return null;\n");
+    s.push_str("      return { width: w, height: h };\n");
+    s.push_str("    }\n");
+    s.push_str("    function _syncWindowToContent() {\n");
+    s.push_str("      var size = _measureContent();\n");
+    s.push_str("      if (!size) return;\n");
+    s.push_str("      _invoke('get_widget_position', { instanceId: INSTANCE_ID }).then(function(pos) {\n");
+    s.push_str("        if (!pos) return;\n");
+    s.push_str("        var sf = pos.scale_factor || window.devicePixelRatio || 1;\n");
+    s.push_str("        var currentW = Math.round((pos.width || 0) / sf);\n");
+    s.push_str("        var currentH = Math.round((pos.height || 0) / sf);\n");
+    s.push_str("        if (Math.abs(currentW - size.width) > 2 || Math.abs(currentH - size.height) > 2) {\n");
+    s.push_str("          _invoke('update_widget_size', { instanceId: INSTANCE_ID, width: size.width, height: size.height }).catch(function(){});\n");
+    s.push_str("        }\n");
+    s.push_str("      }).catch(function(){});\n");
+    s.push_str("    }\n");
+    s.push_str("    setTimeout(_syncWindowToContent, 120);\n");
+    s.push_str("    window.addEventListener('load', function() { setTimeout(_syncWindowToContent, 80); });\n");
+    s.push_str("    if (window.ResizeObserver) {\n");
+    s.push_str("      var _ro = new ResizeObserver(function() { clearTimeout(window.__windyResizeTimer); window.__windyResizeTimer = setTimeout(_syncWindowToContent, 80); });\n");
+    s.push_str("      if (document.body) _ro.observe(document.body);\n");
+    s.push_str("      if (document.documentElement) _ro.observe(document.documentElement);\n");
+    s.push_str("    }\n");
+    s.push_str("\n");
     s.push_str("    console.log('[Windy] API ready', INSTANCE_ID);\n");
     s.push_str("  } // end _init\n");
     s.push_str("\n");
@@ -805,7 +839,7 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
             });
             Promise.all(promises).then(function(rects) {
               var validWidgets = rects.filter(function(r) { return r; });
-              applySnap(pos.x, pos.y, mons || [], validWidgets);
+              applySnap(pos.x, pos.y, pos.width, pos.height, mons || [], validWidgets);
             });
           });
         });
@@ -813,7 +847,7 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
     }, 80);
   });
 
-  function applySnap(cx, cy, mons, widgets) {
+  function applySnap(cx, cy, cw, ch, mons, widgets) {
     var mon = null;
     for (var i = 0; i < mons.length; i++) {
       var m = mons[i];
@@ -827,8 +861,8 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
       return;
     }
 
-    var ww = window.outerWidth  * (window.devicePixelRatio || 1);
-    var wh = window.outerHeight * (window.devicePixelRatio || 1);
+    var ww = cw || Math.round(window.outerWidth  * (window.devicePixelRatio || 1));
+    var wh = ch || Math.round(window.outerHeight * (window.devicePixelRatio || 1));
     var nx = cx, ny = cy;
     var M  = SNAP;
 
