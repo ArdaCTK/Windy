@@ -10,6 +10,7 @@
     updateWidgetWindowPrefs,
   } from "../lib/tauri";
   import { refreshWidgets } from "../stores/widgets";
+  import { runningWidgets } from "../stores/widgets";
   import { settings } from "../stores/settings";
 
   let { widget, onClose }: { widget: RunningWidget; onClose: () => void } =
@@ -29,6 +30,8 @@
   let transparency = $state(widget.transparency);
   let hideOnFullscreen = $state(widget.hide_on_fullscreen);
   let saving = $state(false);
+  let gridStep = $state(20);
+  let layoutGap = $state(12);
 
   $effect(() => {
     x = widget.x;
@@ -174,6 +177,70 @@
     await updateWidgetPosition(widget.id, x, y);
   }
 
+  async function snapCurrentToGrid() {
+    const step = Math.max(4, gridStep);
+    x = Math.round(x / step) * step;
+    y = Math.round(y / step) * step;
+    xInput = String(x);
+    yInput = String(y);
+
+    saving = true;
+    try {
+      await updateWidgetPosition(widget.id, x, y);
+      await refreshWidgets();
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function arrangeActiveWidgets() {
+    const mon = getPrimaryMonitor();
+    const gap = Math.max(0, layoutGap);
+    const active = [...$runningWidgets].sort((a, b) => (a.y - b.y) || (a.x - b.x));
+    if (active.length === 0) return;
+
+    saving = true;
+    try {
+      const rects = await Promise.all(
+        active.map(async (run) => {
+          try {
+            const pos = await getWidgetPosition(run.id);
+            return { run, width: pos.width || run.width, height: pos.height || run.height };
+          } catch {
+            return { run, width: run.width, height: run.height };
+          }
+        }),
+      );
+
+      let cursorX = mon.x + gap;
+      let cursorY = mon.y + gap;
+      let rowH = 0;
+
+      for (const item of rects) {
+        if (cursorX > mon.x + gap && cursorX + item.width > mon.x + mon.width - gap) {
+          cursorX = mon.x + gap;
+          cursorY += rowH + gap;
+          rowH = 0;
+        }
+
+        await updateWidgetPosition(item.run.id, Math.round(cursorX), Math.round(cursorY));
+        if (item.run.id === widget.id) {
+          x = Math.round(cursorX);
+          y = Math.round(cursorY);
+          xInput = String(x);
+          yInput = String(y);
+        }
+
+        cursorX += item.width + gap;
+        rowH = Math.max(rowH, item.height);
+      }
+
+      await refreshWidgets();
+    } finally {
+      saving = false;
+    }
+  }
+
   async function handleClose() {
     await closeWidget(widget.id);
     await refreshWidgets();
@@ -198,6 +265,11 @@
       apply: "Uygula",
       nudge: "Ince Kaydir",
       snap: "Hizli Konum",
+      layout: "Düzen Yardımı",
+      grid: "Grid",
+      gap: "Boşluk",
+      snapGrid: "Grid'e Yapıştır",
+      arrange: "Aktifleri Diz",
       tl: "Sol Ust",
       tc: "Ust Orta",
       tr: "Sag Ust",
@@ -220,6 +292,11 @@
       apply: "Apply",
       nudge: "Nudge",
       snap: "Quick Snap",
+      layout: "Layout Assist",
+      grid: "Grid",
+      gap: "Gap",
+      snapGrid: "Snap to Grid",
+      arrange: "Arrange Active",
       tl: "Top Left",
       tc: "Top Center",
       tr: "Top Right",
@@ -333,6 +410,22 @@
         {monitors[0].width}×{monitors[0].height} · ×{monitors[0].scale_factor} DPI
       </div>
     {/if}
+
+    <div class="snap-lbl">{t.layout}</div>
+    <div class="layout-controls">
+      <label class="mini-field">
+        <span>{t.grid}</span>
+        <input type="number" min="4" max="120" step="4" bind:value={gridStep} />
+      </label>
+      <label class="mini-field">
+        <span>{t.gap}</span>
+        <input type="number" min="0" max="80" step="2" bind:value={layoutGap} />
+      </label>
+    </div>
+    <div class="layout-actions">
+      <button class="nud" onclick={snapCurrentToGrid}>{t.snapGrid}</button>
+      <button class="nud" onclick={arrangeActiveWidgets}>{t.arrange}</button>
+    </div>
   </section>
 
   <section class="sec">
@@ -547,6 +640,36 @@
     font-size: 9px;
     color: var(--text-muted);
     font-family: var(--font-mono);
+  }
+  .layout-controls {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 5px;
+  }
+  .mini-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    color: var(--text-muted);
+    font-size: 9px;
+  }
+  .mini-field input {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-primary);
+    font: 10px var(--font-mono);
+    padding: 4px 5px;
+    outline: none;
+  }
+  .mini-field input:focus {
+    border-color: var(--accent);
+  }
+  .layout-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 5px;
   }
 
   .opts {
