@@ -249,8 +249,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Çıkış",      true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &sep, &quit])?;
 
-    TrayIconBuilder::new()
-        .menu(&menu)
+    let mut tray = TrayIconBuilder::new();
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+
+    tray.menu(&menu)
         .tooltip("Windy Widget Engine")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {

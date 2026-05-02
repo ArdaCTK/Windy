@@ -2,23 +2,13 @@
   import { settings, persistSettings } from "../../stores/settings";
   import type { GlobalSettings } from "../../lib/tauri";
   import { invoke } from "@tauri-apps/api/core";
-  import { onMount, onDestroy } from "svelte";
   import LogViewer from "../../components/LogViewer.svelte";
-  import { startLogListener, stopLogListener } from "../../stores/log";
 
   let draft = $state<GlobalSettings>({ ...$settings });
   let saved = $state(false);
 
   $effect(() => {
     draft = { ...$settings };
-  });
-
-  onMount(() => {
-    startLogListener();
-  });
-
-  onDestroy(() => {
-    stopLogListener();
   });
 
   async function save() {

@@ -3,6 +3,7 @@
   import TitleBar from "../components/TitleBar.svelte";
   import { onMount } from "svelte";
   import { startDataStream } from "../stores/data";
+  import { startLogListener } from "../stores/log";
   import { loadSettings } from "../stores/settings";
   import { refreshWidgets } from "../stores/widgets";
   import { onRestoreWidget, launchWidget, reloadWidgetByPath } from "../lib/tauri";
@@ -23,6 +24,7 @@
     (async () => {
       await Promise.all([loadSettings(), refreshWidgets()]);
       await startDataStream();
+      await startLogListener();
 
       // Önceki oturum widget restore - duplicate prevention
       const launched = new Set<string>();
