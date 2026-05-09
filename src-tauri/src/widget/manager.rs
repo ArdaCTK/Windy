@@ -24,6 +24,7 @@ pub struct RunningWidget {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    pub layout_scale: f64,
     pub is_pro_mode: bool,
     pub transparency: bool,
     pub hide_on_fullscreen: bool,
@@ -207,6 +208,13 @@ impl WidgetManager {
         }
     }
 
+    pub fn update_running_layout_scale(&self, id: &str, layout_scale: f64) {
+        let mut running = self.running.lock().unwrap();
+        if let Some(w) = running.get_mut(id) {
+            w.layout_scale = layout_scale;
+        }
+    }
+
     pub fn update_running_window_prefs(&self, id: &str, transparency: bool, hide_on_fullscreen: bool) {
         let mut running = self.running.lock().unwrap();
         if let Some(w) = running.get_mut(id) {
@@ -299,10 +307,10 @@ impl WidgetManager {
                 id: w.path.clone(),
                 widget_path: w.path.clone(),
                 enabled: w.enabled,
-                x: w.x,
-                y: w.y,
-                width: w.width,
-                height: w.height,
+                x: ((w.x as f64) / w.layout_scale).round() as i32,
+                y: ((w.y as f64) / w.layout_scale).round() as i32,
+                width: ((w.width as f64) / w.layout_scale).round().max(1.0) as u32,
+                height: ((w.height as f64) / w.layout_scale).round().max(1.0) as u32,
             };
             if let Err(e) = self.db.save_widget_state(&state) {
                 error!("Failed to save widget state {}: {}", w.path, e);

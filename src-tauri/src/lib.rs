@@ -223,14 +223,30 @@ pub fn run() {
                         for w in state.widget_manager.list_running() {
                             let expected = wlabel(&w.id);
                             if expected == label {
-                                // Sadece DB'ye yaz — running map'i update_widget_position komutu günceller
+                                let layout_scale = window
+                                    .current_monitor()
+                                    .ok()
+                                    .flatten()
+                                    .map(|m| {
+                                        let size = m.size();
+                                        let scale_factor = m.scale_factor().max(1.0);
+                                        let logical_width = size.width as f64 / scale_factor;
+                                        let logical_height = size.height as f64 / scale_factor;
+                                        let scale_x = logical_width / 1920.0;
+                                        let scale_y = logical_height / 1080.0;
+                                        scale_x.min(scale_y).clamp(0.5, 2.5)
+                                    })
+                                    .unwrap_or(w.layout_scale);
                                 let _ = state.db.save_widget_state(&crate::core::WidgetState {
                                     id: w.path.clone(),
                                     widget_path: w.path,
                                     enabled: true,
-                                    x: pos.x, y: pos.y,
-                                    width: w.width, height: w.height,
+                                    x: ((pos.x as f64) / layout_scale).round() as i32,
+                                    y: ((pos.y as f64) / layout_scale).round() as i32,
+                                    width: ((w.width as f64) / layout_scale).round().max(1.0) as u32,
+                                    height: ((w.height as f64) / layout_scale).round().max(1.0) as u32,
                                 });
+                                state.widget_manager.update_running_layout_scale(&w.id, layout_scale);
                                 state.widget_manager.update_running_position(&w.id, pos.x, pos.y);
                                 break;
                             }

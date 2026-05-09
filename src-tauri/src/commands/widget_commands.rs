@@ -13,6 +13,65 @@ use uuid::Uuid;
 pub static WIDGET_HTML_STORE: Lazy<Mutex<HashMap<String, Vec<u8>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
+const REFERENCE_LAYOUT_WIDTH: f64 = 1920.0;
+const REFERENCE_LAYOUT_HEIGHT: f64 = 1080.0;
+
+fn monitor_layout_scale_from_monitor<T>(monitor: &T) -> f64
+where
+    T: MonitorLike,
+{
+    let size = monitor.size();
+    let scale_factor = monitor.scale_factor().max(1.0);
+    let logical_width = size.width as f64 / scale_factor;
+    let logical_height = size.height as f64 / scale_factor;
+    scale_from_layout(logical_width, logical_height)
+}
+
+fn scale_from_layout(logical_width: f64, logical_height: f64) -> f64 {
+    let scale_x = logical_width / REFERENCE_LAYOUT_WIDTH;
+    let scale_y = logical_height / REFERENCE_LAYOUT_HEIGHT;
+    scale_x.min(scale_y).clamp(0.5, 2.5)
+}
+
+fn reference_to_runtime(value: u32, scale: f64) -> u32 {
+    ((value as f64) * scale).round().max(1.0) as u32
+}
+
+fn runtime_to_reference(value: u32, scale: f64) -> u32 {
+    ((value as f64) / scale).round().max(1.0) as u32
+}
+
+fn reference_to_runtime_i32(value: i32, scale: f64) -> i32 {
+    ((value as f64) * scale).round() as i32
+}
+
+fn runtime_to_reference_i32(value: i32, scale: f64) -> i32 {
+    ((value as f64) / scale).round() as i32
+}
+
+fn layout_scale_from_available_monitors(app: &AppHandle) -> f64 {
+    app.available_monitors()
+        .ok()
+        .and_then(|mons| mons.into_iter().next())
+        .map(|m| monitor_layout_scale_from_monitor(&m))
+        .unwrap_or(1.0)
+}
+
+trait MonitorLike {
+    fn size(&self) -> tauri::PhysicalSize<u32>;
+    fn scale_factor(&self) -> f64;
+}
+
+impl MonitorLike for tauri::Monitor {
+    fn size(&self) -> tauri::PhysicalSize<u32> {
+        *self.size()
+    }
+
+    fn scale_factor(&self) -> f64 {
+        self.scale_factor()
+    }
+}
+
 // ─── Liste komutları ──────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -61,11 +120,15 @@ pub async fn launch_widget(
         .get_widget_state_by_path(&widget_path)
         .map_err(|e| e.to_string())?;
 
-    let saved_x = persisted.as_ref().map(|s| s.x).unwrap_or(win_cfg.x);
-    let saved_y = persisted.as_ref().map(|s| s.y).unwrap_or(win_cfg.y);
-    // Size is sourced from widget.toml only.
-    let saved_w = win_cfg.width;
-    let saved_h = win_cfg.height;
+    let launch_scale = layout_scale_from_available_monitors(&app);
+    let ref_x = persisted.as_ref().map(|s| s.x).unwrap_or(win_cfg.x);
+    let ref_y = persisted.as_ref().map(|s| s.y).unwrap_or(win_cfg.y);
+    let ref_w = persisted.as_ref().map(|s| s.width).unwrap_or(win_cfg.width);
+    let ref_h = persisted.as_ref().map(|s| s.height).unwrap_or(win_cfg.height);
+    let saved_x = reference_to_runtime_i32(ref_x, launch_scale);
+    let saved_y = reference_to_runtime_i32(ref_y, launch_scale);
+    let saved_w = reference_to_runtime(ref_w, launch_scale);
+    let saved_h = reference_to_runtime(ref_h, launch_scale);
 
     // HTML'i global store'a kaydet — custom protocol buradan okuyacak
     WIDGET_HTML_STORE.lock().unwrap()
@@ -101,8 +164,8 @@ pub async fn launch_widget(
         WebviewUrl::CustomProtocol(url),
     )
     .title(format!("Windy: {}", config.widget.name))
-    .inner_size(win_cfg.width as f64, win_cfg.height as f64)
-    .position(win_cfg.x as f64, win_cfg.y as f64)
+    .inner_size(saved_w as f64, saved_h as f64)
+    .position(saved_x as f64, saved_y as f64)
     .transparent(transparency)
     .decorations(false)
     .skip_taskbar(true)     // Görev çubuğundan gizle
@@ -121,7 +184,6 @@ pub async fn launch_widget(
             apply_desktop_style(hwnd.0 as isize);
         }
     }
-    // Kaydedilen fiziksel pozisyon/ebatları son kez uygula (DPI kaymasını engeller).
     let _ = window.set_size(tauri::LogicalSize::new(saved_w as f64, saved_h as f64));
     let _ = window.set_position(tauri::PhysicalPosition::new(saved_x, saved_y));
 
@@ -136,6 +198,7 @@ pub async fn launch_widget(
         y:           saved_y,
         width:       saved_w,
         height:      saved_h,
+        layout_scale: launch_scale,
         is_pro_mode: is_pro,
         transparency,
         hide_on_fullscreen,
@@ -145,10 +208,10 @@ pub async fn launch_widget(
         id: running.path.clone(),
         widget_path: running.path.clone(),
         enabled: true,
-        x: running.x,
-        y: running.y,
-        width: running.width,
-        height: running.height,
+        x: runtime_to_reference_i32(running.x, running.layout_scale),
+        y: runtime_to_reference_i32(running.y, running.layout_scale),
+        width: runtime_to_reference(running.width, running.layout_scale),
+        height: runtime_to_reference(running.height, running.layout_scale),
     });
     state.widget_manager.register_running(running);
     info!("Launched widget: {} ({})", config.widget.name, instance_id);
@@ -187,15 +250,29 @@ pub async fn update_widget_position(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let label = wlabel(&instance_id);
+    let mut layout_scale = None;
     if let Some(w) = app.get_webview_window(&label) {
         w.set_position(tauri::PhysicalPosition::new(x, y))
             .map_err(|e| e.to_string())?;
+        layout_scale = w
+            .current_monitor()
+            .ok()
+            .flatten()
+            .map(|m| monitor_layout_scale_from_monitor(&m));
     }
     state.widget_manager.update_running_position(&instance_id, x, y);
+    if let Some(scale) = layout_scale {
+        state.widget_manager.update_running_layout_scale(&instance_id, scale);
+    }
     if let Some(run) = state.widget_manager.get_running(&instance_id) {
         let _ = state.db.save_widget_state(&crate::core::WidgetState {
-            id: run.path.clone(), widget_path: run.path,
-            enabled: true, x, y, width: run.width, height: run.height,
+            id: run.path.clone(),
+            widget_path: run.path,
+            enabled: true,
+            x: runtime_to_reference_i32(x, run.layout_scale),
+            y: runtime_to_reference_i32(y, run.layout_scale),
+            width: runtime_to_reference(run.width, run.layout_scale),
+            height: runtime_to_reference(run.height, run.layout_scale),
         });
         use tauri::Emitter;
         let _ = app.emit("windy://widgets-updated", ());
@@ -207,20 +284,29 @@ pub async fn update_widget_position(
 pub async fn update_widget_size(
     instance_id: String, width: u32, height: u32, app: AppHandle, state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let mut layout_scale = None;
     if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
         w.set_size(tauri::LogicalSize::new(width as f64, height as f64))
             .map_err(|e| e.to_string())?;
+        layout_scale = w
+            .current_monitor()
+            .ok()
+            .flatten()
+            .map(|m| monitor_layout_scale_from_monitor(&m));
     }
     state.widget_manager.update_running_size(&instance_id, width, height);
+    if let Some(scale) = layout_scale {
+        state.widget_manager.update_running_layout_scale(&instance_id, scale);
+    }
     if let Some(run) = state.widget_manager.get_running(&instance_id) {
         let _ = state.db.save_widget_state(&crate::core::WidgetState {
             id: run.path.clone(),
             widget_path: run.path,
             enabled: true,
-            x: run.x,
-            y: run.y,
-            width,
-            height,
+            x: runtime_to_reference_i32(run.x, run.layout_scale),
+            y: runtime_to_reference_i32(run.y, run.layout_scale),
+            width: runtime_to_reference(width, run.layout_scale),
+            height: runtime_to_reference(height, run.layout_scale),
         });
         use tauri::Emitter;
         let _ = app.emit("windy://widgets-updated", ());
@@ -522,20 +608,24 @@ fn close_widget_instance(
     if let Some(run) = state.widget_manager.get_running(instance_id) {
         let mut x = run.x;
         let mut y = run.y;
+        let mut layout_scale = run.layout_scale;
         if let Some(w) = app.get_webview_window(&wlabel(instance_id)) {
             if let Ok(pos) = w.outer_position() {
                 x = pos.x;
                 y = pos.y;
+            }
+            if let Ok(Some(m)) = w.current_monitor() {
+                layout_scale = monitor_layout_scale_from_monitor(&m);
             }
         }
         let _ = state.db.save_widget_state(&crate::core::WidgetState {
             id: run.path.clone(),
             widget_path: run.path.clone(),
             enabled: false,
-            x,
-            y,
-            width: run.width,
-            height: run.height,
+            x: runtime_to_reference_i32(x, layout_scale),
+            y: runtime_to_reference_i32(y, layout_scale),
+            width: runtime_to_reference(run.width, layout_scale),
+            height: runtime_to_reference(run.height, layout_scale),
         });
     }
 
