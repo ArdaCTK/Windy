@@ -1,6 +1,6 @@
 import { writable, derived } from 'svelte/store';
 import type { InstalledWidget, RunningWidget } from '../lib/tauri';
-import { listInstalledWidgets, listRunningWidgets, launchWidget, closeWidget } from '../lib/tauri';
+import { listInstalledWidgets, listRunningWidgets, launchWidget, closeWidget, closeAllWidgets } from '../lib/tauri';
 
 export const installedWidgets = writable<InstalledWidget[]>([]);
 export const runningWidgets = writable<RunningWidget[]>([]);
@@ -30,5 +30,10 @@ export async function toggleWidget(widget: InstalledWidget) {
   } else {
     await launchWidget(widget.path);
   }
+  await refreshWidgets();
+}
+
+export async function closeAllRunningWidgets() {
+  await closeAllWidgets();
   await refreshWidgets();
 }

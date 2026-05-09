@@ -12,7 +12,12 @@ pub async fn save_settings(
     settings: GlobalSettings,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    state.db.save_settings(&settings).map_err(|e| e.to_string())
+    state.db.save_settings(&settings).map_err(|e| e.to_string())?;
+    state.data_engine.set_interval_ms(settings.update_interval_ms);
+    if let Ok(mut live) = state.settings.write() {
+        *live = settings;
+    }
+    Ok(())
 }
 
 /// Widgets klasör yolunu döner

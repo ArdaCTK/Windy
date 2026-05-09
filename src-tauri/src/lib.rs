@@ -135,6 +135,7 @@ pub fn run() {
             commands::list_running_widgets,
             commands::launch_widget,
             commands::close_widget,
+            commands::close_all_widgets,
             commands::update_widget_position,
             commands::update_widget_size,
             commands::update_widget_window_prefs,

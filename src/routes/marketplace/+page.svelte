@@ -79,7 +79,7 @@
     media: "#e0b852",
     network: "#e05252",
     battery: "#52b5e0",
-    pro: "#a78bfa",
+    advanced: "#a78bfa",
     official: "#f59e0b",
     gpu: "#f97316",
     crypto: "#f59e0b",

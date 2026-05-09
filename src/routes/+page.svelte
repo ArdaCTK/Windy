@@ -185,7 +185,7 @@
             <div class="dot"></div>
             <span class="running-name">{w.name}</span>
             <span class="running-meta mono">{w.x},{w.y} · {w.width}×{w.height}</span>
-            <span class="mode-tag">{w.is_pro_mode ? 'Pro' : 'Simple'}</span>
+            <span class="mode-tag">{w.is_pro_mode ? 'Advanced' : 'Simple'}</span>
           </div>
         {/each}
       </div>

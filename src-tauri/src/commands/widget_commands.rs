@@ -163,32 +163,18 @@ pub async fn close_widget(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    if let Some(run) = state.widget_manager.get_running(&instance_id) {
-        let mut x = run.x;
-        let mut y = run.y;
-        if let Some(w) = app.get_webview_window(&wlabel(&instance_id)) {
-            if let Ok(pos) = w.outer_position() {
-                x = pos.x;
-                y = pos.y;
-            }
-        }
-        let _ = state.db.save_widget_state(&crate::core::WidgetState {
-            id: run.path.clone(),
-            widget_path: run.path.clone(),
-            enabled: false,
-            x,
-            y,
-            width: run.width,
-            height: run.height,
-        });
-    }
+    close_widget_instance(&instance_id, &app, &state)
+}
 
-    let label = wlabel(&instance_id);
-    if let Some(w) = app.get_webview_window(&label) {
-        w.close().map_err(|e| e.to_string())?;
+#[tauri::command]
+pub async fn close_all_widgets(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let running = state.widget_manager.list_running();
+    for widget in running {
+        let _ = close_widget_instance(&widget.id, &app, &state);
     }
-    WIDGET_HTML_STORE.lock().unwrap().remove(&label);
-    state.widget_manager.unregister_running(&instance_id);
     Ok(())
 }
 
@@ -528,6 +514,40 @@ fn wlabel(id: &str) -> String {
     format!("widget_{}", &short[..take])
 }
 
+fn close_widget_instance(
+    instance_id: &str,
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+) -> Result<(), String> {
+    if let Some(run) = state.widget_manager.get_running(instance_id) {
+        let mut x = run.x;
+        let mut y = run.y;
+        if let Some(w) = app.get_webview_window(&wlabel(instance_id)) {
+            if let Ok(pos) = w.outer_position() {
+                x = pos.x;
+                y = pos.y;
+            }
+        }
+        let _ = state.db.save_widget_state(&crate::core::WidgetState {
+            id: run.path.clone(),
+            widget_path: run.path.clone(),
+            enabled: false,
+            x,
+            y,
+            width: run.width,
+            height: run.height,
+        });
+    }
+
+    let label = wlabel(instance_id);
+    if let Some(w) = app.get_webview_window(&label) {
+        w.close().map_err(|e| e.to_string())?;
+    }
+    WIDGET_HTML_STORE.lock().unwrap().remove(&label);
+    state.widget_manager.unregister_running(instance_id);
+    Ok(())
+}
+
 fn normalize_widget_path(p: &str) -> String {
     let pb = PathBuf::from(p);
     if let Ok(abs) = std::fs::canonicalize(&pb) {
@@ -782,6 +802,8 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
   var locked  = false;
   var dragging = false;
   var SNAP    = 18;
+  var GRID    = 24;
+  var GRID_SNAP = 10;
   var SKIP    = ['BUTTON','A','INPUT','SELECT','TEXTAREA','LABEL'];
 
   setTimeout(function() {
@@ -795,6 +817,34 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
   function _inv(cmd, args) {
     var t = window.__TAURI_INTERNALS__;
     return t ? t.invoke(cmd, args || {}) : Promise.resolve(null);
+  }
+
+  function _chooseNearest(value, candidates, threshold) {
+    var best = null;
+    var bestDiff = threshold + 1;
+    for (var i = 0; i < candidates.length; i++) {
+      var cand = candidates[i];
+      if (cand === null || cand === undefined || !Number.isFinite(cand)) continue;
+      var diff = Math.abs(value - cand);
+      if (diff < bestDiff) {
+        best = cand;
+        bestDiff = diff;
+      }
+    }
+    return bestDiff <= threshold ? best : null;
+  }
+
+  function _gridSnap(value, origin) {
+    var base = Number.isFinite(origin) ? origin : 0;
+    return Math.round((value - base) / GRID) * GRID + base;
+  }
+
+  function _pushIfMissing(arr, value) {
+    if (!Number.isFinite(value)) return;
+    for (var i = 0; i < arr.length; i++) {
+      if (Math.abs(arr[i] - value) < 0.5) return;
+    }
+    arr.push(value);
   }
 
   // ─── Native Drag ─────────────────────────────────────────────────────────
@@ -839,13 +889,87 @@ fn build_drag_js(instance_id: &str, widget_path: &str) -> String {
             });
             Promise.all(promises).then(function(rects) {
               var validWidgets = rects.filter(function(r) { return r; });
-              applySnap(pos.x, pos.y, pos.width, pos.height, mons || [], validWidgets);
+              applyHybridSnap(pos.x, pos.y, pos.width, pos.height, mons || [], validWidgets);
             });
           });
         });
       });
     }, 80);
   });
+
+  function applyHybridSnap(cx, cy, cw, ch, mons, widgets) {
+    var mon = null;
+    for (var i = 0; i < mons.length; i++) {
+      var m = mons[i];
+      if (cx >= m.x && cx < m.x + m.width &&
+          cy >= m.y && cy < m.y + m.height) { mon = m; break; }
+    }
+    if (!mon && mons.length > 0) mon = mons[0];
+    if (!mon) {
+      _inv('update_widget_position', {
+        instanceId: IID,
+        x: Math.round(_gridSnap(cx, 0)),
+        y: Math.round(_gridSnap(cy, 0))
+      });
+      return;
+    }
+
+    var ww = cw || Math.round(window.outerWidth  * (window.devicePixelRatio || 1));
+    var wh = ch || Math.round(window.outerHeight * (window.devicePixelRatio || 1));
+    var nx = cx, ny = cy;
+    var xCandidates = [];
+    var yCandidates = [];
+
+    function addX(v) { _pushIfMissing(xCandidates, v); }
+    function addY(v) { _pushIfMissing(yCandidates, v); }
+
+    // Monitor edges and center
+    addX(mon.x);
+    addX(mon.x + mon.width - ww);
+    addX(mon.x + Math.round((mon.width - ww) / 2));
+    addY(mon.y);
+    addY(mon.y + mon.height - wh);
+    addY(mon.y + Math.round((mon.height - wh) / 2));
+
+    // Grid lines around the current coordinate
+    var gx0 = _gridSnap(nx, mon.x);
+    var gy0 = _gridSnap(ny, mon.y);
+    for (var gx = gx0 - GRID; gx <= gx0 + GRID; gx += GRID) addX(gx);
+    for (var gy = gy0 - GRID; gy <= gy0 + GRID; gy += GRID) addY(gy);
+
+    // Nearby widget edges / centers
+    for (var j = 0; j < widgets.length; j++) {
+      var w = widgets[j];
+      addX(w.x - ww);
+      addX(w.x);
+      addX(w.x + w.width);
+      addX(w.x + w.width - ww);
+      addX(w.x + Math.round(w.width / 2) - Math.round(ww / 2));
+
+      addY(w.y - wh);
+      addY(w.y);
+      addY(w.y + w.height);
+      addY(w.y + w.height - wh);
+      addY(w.y + Math.round(w.height / 2) - Math.round(wh / 2));
+    }
+
+    var snappedX = _chooseNearest(nx, xCandidates, SNAP);
+    var snappedY = _chooseNearest(ny, yCandidates, SNAP);
+
+    if (snappedX !== null) nx = snappedX;
+    else {
+      var gx = _chooseNearest(nx, [_gridSnap(nx, mon.x)], GRID_SNAP);
+      if (gx !== null) nx = gx;
+    }
+
+    if (snappedY !== null) ny = snappedY;
+    else {
+      var gy = _chooseNearest(ny, [_gridSnap(ny, mon.y)], GRID_SNAP);
+      if (gy !== null) ny = gy;
+    }
+
+    _inv('update_widget_position', { instanceId: IID, x: Math.round(nx), y: Math.round(ny) });
+  }
 
   function applySnap(cx, cy, cw, ch, mons, widgets) {
     var mon = null;

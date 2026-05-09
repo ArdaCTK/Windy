@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { installedWidgets, runningWidgets, refreshWidgets, toggleWidget } from '../../stores/widgets';
+  import { installedWidgets, runningWidgets, refreshWidgets, toggleWidget, closeAllRunningWidgets } from '../../stores/widgets';
   import { openWidgetFolder, uninstallWidget, getWidgetsDir } from '../../lib/tauri';
   import type { RunningWidget } from '../../lib/tauri';
   import WidgetPanel from '../../components/WidgetPanel.svelte';
   import { settings } from '../../stores/settings';
 
   let search        = $state('');
-  let filter        = $state<'all'|'active'|'simple'|'pro'>('all');
+  let filter        = $state<'all'|'active'|'simple'|'advanced'>('all');
   let confirmDelete = $state<string|null>(null);
   let selectedRun   = $state<RunningWidget|null>(null);
 
@@ -25,6 +25,11 @@
   async function openFolder() {
     const dir = await getWidgetsDir();
     await openWidgetFolder(dir);
+  }
+
+  async function handleCloseAll() {
+    await closeAllRunningWidgets();
+    selectedRun = null;
   }
 
   async function del(path: string) {
@@ -52,7 +57,7 @@
 
   const tagColors: Record<string,string> = {
     system:'#7c6fcd',clock:'#52e07c',weather:'#4ecdc4',media:'#e0b852',
-    network:'#e05252',battery:'#52b5e0',pro:'#7c6fcd',official:'#f59e0b',
+    network:'#e05252',battery:'#52b5e0',advanced:'#7c6fcd',official:'#f59e0b',
   };
   const tc = (t: string) => tagColors[t] || '#666';
 
@@ -77,12 +82,13 @@
         {#if search}<button class="si-clear" onclick={()=>search=''}>✕</button>{/if}
       </div>
       <div class="ftabs">
-        {#each (['all','active','simple','pro'] as const) as f}
+        {#each (['all','active','simple','advanced'] as const) as f}
           <button class="ftab" class:active={filter===f} onclick={()=>filter=f}>
-            {f==='all' ? t.all : f==='active' ? t.active : f==='simple' ? 'Simple' : 'Pro'}
+            {f==='all' ? t.all : f==='active' ? t.active : f==='simple' ? 'Simple' : 'Advanced'}
           </button>
         {/each}
       </div>
+      <button class="btn-warn" onclick={handleCloseAll}>{$settings.language === 'tr' ? 'Tümünü Kapat' : 'Close All'}</button>
       <button class="btn-g" onclick={openFolder}>{t.folder}</button>
       <button class="btn-g" onclick={refreshWidgets}>↻</button>
     </div>
@@ -122,7 +128,7 @@
                 {#if w.enabled}
                   <div class="badge-active">● {t.statusActive}</div>
                 {/if}
-                <div class="badge-mode" class:pro={w.is_pro_mode}>{w.is_pro_mode?'Pro':'Simple'}</div>
+                <div class="badge-mode" class:advanced={w.is_pro_mode}>{w.is_pro_mode?'Advanced':'Simple'}</div>
               </div>
 
               <!-- Info -->
@@ -197,6 +203,8 @@
 .ftab.active{background:var(--accent-dim);color:var(--accent);}
 .btn-g{padding:4px 9px;font-size:11px;border:1px solid var(--border);border-radius:5px;background:none;color:var(--text-secondary);cursor:pointer;transition:all .12s;}
 .btn-g:hover{color:var(--text-primary);border-color:var(--border-focus);}
+.btn-warn{padding:4px 9px;font-size:11px;border:1px solid var(--danger-dim);border-radius:5px;background:var(--danger-dim);color:var(--danger);cursor:pointer;transition:all .12s;}
+.btn-warn:hover{background:var(--danger);color:#fff;border-color:var(--danger);}
 .body{display:flex;flex:1;overflow:hidden;}
 .list-area{flex:1;overflow-y:auto;padding:14px 18px;}
 .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-content:start;}
@@ -209,7 +217,7 @@
 .wcard-ph{display:flex;align-items:center;justify-content:center;height:100%;font-size:22px;color:var(--text-muted);}
 .badge-active{position:absolute;top:7px;left:7px;font-size:10px;padding:2px 6px;border-radius:20px;background:#1a2e1a;color:var(--success);border:1px solid var(--success-dim);}
 .badge-mode{position:absolute;top:7px;right:7px;font-size:10px;padding:2px 6px;border-radius:20px;background:var(--bg-overlay);color:var(--text-secondary);border:1px solid var(--border);}
-.badge-mode.pro{background:var(--accent-dim);color:var(--accent);border-color:var(--accent-glow);}
+.badge-mode.advanced{background:var(--accent-dim);color:var(--accent);border-color:var(--accent-glow);}
 .wcard-body{padding:10px 12px;display:flex;flex-direction:column;gap:4px;flex:1;}
 .wcard-name{font-size:12px;font-weight:600;color:var(--text-primary);}
 .wcard-meta{font-size:10px;color:var(--text-muted);}

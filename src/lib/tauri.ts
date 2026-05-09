@@ -84,6 +84,9 @@ export const launchWidget = (widgetPath: string) =>
 export const closeWidget = (instanceId: string) =>
   invoke<void>('close_widget', { instanceId });
 
+export const closeAllWidgets = () =>
+  invoke<void>('close_all_widgets');
+
 export const updateWidgetPosition = (instanceId: string, x: number, y: number) =>
   invoke<void>('update_widget_position', { instanceId, x, y });
 
